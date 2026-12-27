@@ -6,6 +6,7 @@ mod draw;
 mod files;
 mod hook;
 mod place;
+mod tray;
 mod win;
 
 fn main() {

@@ -21,6 +21,8 @@ thread_local! {
     static KEYS: Cell<HHOOK> = const { Cell::new(null_mut()) };
     static MOUSE: Cell<HHOOK> = const { Cell::new(null_mut()) };
     static FRONT: Cell<HWINEVENTHOOK> = const { Cell::new(null_mut()) };
+    /// The program window that had the keyboard last.
+    static LAST: Cell<HWND> = const { Cell::new(null_mut()) };
     static MENU: Cell<bool> = const { Cell::new(false) };
 }
 
@@ -33,6 +35,7 @@ pub fn install() {
         }
         if FRONT.get().is_null() {
             let flags = WINEVENT_OUTOFCONTEXT | WINEVENT_SKIPOWNPROCESS;
+            LAST.set(program_in_front().map_or(null_mut(), |w| w as HWND));
             FRONT.set(SetWinEventHook(EVENT_SYSTEM_FOREGROUND, EVENT_SYSTEM_FOREGROUND, null_mut(), Some(on_front), 0, 0, flags));
         }
     }
@@ -77,6 +80,11 @@ fn class(hwnd: HWND) -> String {
     let mut name = [0u16; 64];
     let n = unsafe { GetClassNameW(hwnd, name.as_mut_ptr(), name.len() as i32) };
     String::from_utf16_lossy(&name[..n.max(0) as usize])
+}
+
+/// After a click on the tray icon: the keyboard goes back to where the person was typing.
+pub fn give_back() {
+    unsafe { SetForegroundWindow(LAST.get()) };
 }
 
 pub fn program_in_front() -> Option<isize> {
@@ -174,6 +182,7 @@ unsafe extern "system" fn on_mouse(code: i32, wp: WPARAM, lp: LPARAM) -> LRESULT
 
 unsafe extern "system" fn on_front(_: HWINEVENTHOOK, _: u32, hwnd: HWND, _: i32, _: i32, _: u32, _: u32) {
     if let Front::Program(w) = front(hwnd) {
+        LAST.set(hwnd);
         with(|a| a.typing.window(w));
         win::post(CHANGED);
     }

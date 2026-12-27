@@ -1,7 +1,7 @@
 //! The always-running process: its shared state, its messages and its start and end.
 
 use crate::files::{self, Settings, State};
-use crate::{bar, hook};
+use crate::{bar, hook, tray};
 use avrojoy_text::suggest;
 use avrojoy_text::typing::{Mode, Typing, mode_name};
 use std::cell::RefCell;
@@ -14,6 +14,8 @@ use windows_sys::Win32::UI::WindowsAndMessaging::*;
 
 /// The mode, the list or the picks changed.
 pub const CHANGED: u32 = WM_APP + 1;
+/// From the tray icon.
+pub const TRAY: u32 = WM_APP + 2;
 /// From a second start.
 pub const SHOW: u32 = WM_APP + 3;
 /// From Settings, after it wrote settings.txt.
@@ -28,6 +30,8 @@ pub struct App {
     pub typing: Typing,
     pub settings: Settings,
     pub state: State,
+    /// The mode that the bar and the tray icon show.
+    drawn: Option<Mode>,
 }
 
 thread_local! {
@@ -81,15 +85,19 @@ pub fn switch(change: impl FnOnce(&mut Typing)) {
 
 /// Brings the screen and the listeners in line with the mode, and saves soon. Runs on `CHANGED`.
 pub fn changed() {
-    let (mode, wants_words, save) = with(|a| {
+    let (mode, draw, wants_words, save) = with(|a| {
         let mode = a.typing.mode();
         let (last, last_avro) = a.typing.last();
         let save = a.typing.picks_waiting() || (last, last_avro) != (a.state.last, a.state.last_avro);
         (a.state.last, a.state.last_avro) = (last, last_avro);
-        (mode, mode == Mode::Avro(0) && a.typing.config().suggest, save)
+        let draw = a.drawn.replace(mode) != Some(mode);
+        (mode, draw, mode == Mode::Avro(0) && a.typing.config().suggest, save)
     });
     hook::watch_mouse(mode != Mode::English);
-    bar::redraw();
+    if draw {
+        bar::redraw();
+        tray::show();
+    }
     if wants_words && !suggest::loaded() {
         std::thread::spawn(suggest::preload); // a second call just waits for the first
     }
@@ -115,6 +123,7 @@ pub fn reload() {
     with(|a| {
         a.typing.configure(settings.typing.clone());
         a.settings = settings;
+        a.drawn = None; // the colours may be new
     });
     changed();
 }
@@ -162,12 +171,13 @@ pub fn run() {
     let state = files::parse_state(&files::read("state.txt"));
     let choices = files::parse_choices(&files::read("choices.txt"));
     let typing = Typing::new(settings.typing.clone(), state.last, state.last_avro, choices);
-    APP.set(Some(App { typing, settings, state }));
+    APP.set(Some(App { typing, settings, state, drawn: None }));
 
     BAR.store(bar::create() as isize, Relaxed);
     bar::start();
     hook::install();
     changed();
+    tray::warn_about_others();
     let mut msg = MSG::default();
     while unsafe { GetMessageW(&mut msg, null_mut(), 0, 0) } > 0 {
         unsafe {

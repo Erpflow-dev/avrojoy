@@ -4,7 +4,7 @@
 use crate::draw::{self, Icon, Look, scaled};
 use crate::place::{Rect, pull_back};
 use crate::win::{self, with};
-use crate::hook;
+use crate::{hook, tray};
 use avrojoy_text::typing::{Mode, mode_name};
 use std::cell::Cell;
 use std::ptr::{null, null_mut};
@@ -63,6 +63,8 @@ struct Mouse {
 
 thread_local! {
     static MOUSE: Cell<Mouse> = const { Cell::new(Mouse { over: None, pressed: None, from: (0, 0), window: (0, 0), dragging: false }) };
+    /// The message that announces a new taskbar, after Explorer was restarted.
+    static TASKBAR: Cell<u32> = const { Cell::new(u32::MAX) };
     static TIPS: Cell<HWND> = const { Cell::new(null_mut()) };
 }
 
@@ -73,6 +75,7 @@ pub fn create() -> HWND {
         let cursor = LoadCursorW(null_mut(), IDC_ARROW);
         let wc = WNDCLASSW { lpfnWndProc: Some(proc), hInstance: instance, hCursor: cursor, lpszClassName: class.as_ptr(), ..Default::default() };
         RegisterClassW(&wc);
+        TASKBAR.set(RegisterWindowMessageW(win::wide("TaskbarCreated").as_ptr()));
         CreateWindowExW(
             WS_EX_TOPMOST | WS_EX_TOOLWINDOW | WS_EX_NOACTIVATE,
             class.as_ptr(),
@@ -89,7 +92,7 @@ pub fn start() {
     place();
     add_tips();
     if with(|a| a.state.shown) {
-        show();
+        unsafe { ShowWindow(win::bar(), SW_SHOWNOACTIVATE) };
     }
 }
 
@@ -97,11 +100,14 @@ pub fn show() {
     with(|a| a.state.shown = true);
     place();
     unsafe { ShowWindow(win::bar(), SW_SHOWNOACTIVATE) };
+    win::save_files();
 }
 
 pub fn hide() {
     with(|a| a.state.shown = false);
     unsafe { ShowWindow(win::bar(), SW_HIDE) };
+    tray::tell_once();
+    win::save_files();
 }
 
 pub fn redraw() {
@@ -189,10 +195,7 @@ fn click(part: Part) {
         Part::Name => {}
         Part::Modes => choose_mode(),
         Part::Settings => win::open("--settings"),
-        Part::Hide => {
-            hide();
-            win::save_files();
-        }
+        Part::Hide => hide(),
     }
 }
 
@@ -282,10 +285,8 @@ fn mouse(hwnd: HWND, msg: u32, lp: LPARAM) {
 unsafe extern "system" fn proc(hwnd: HWND, msg: u32, wp: WPARAM, lp: LPARAM) -> LRESULT {
     match msg {
         win::CHANGED => win::changed(),
-        win::SHOW => {
-            show();
-            win::save_files();
-        }
+        win::TRAY => tray::message(lp as u32),
+        win::SHOW => show(),
         win::RELOAD => win::reload(),
         win::QUIT => {
             unsafe { DestroyWindow(hwnd) };
@@ -327,9 +328,11 @@ unsafe extern "system" fn proc(hwnd: HWND, msg: u32, wp: WPARAM, lp: LPARAM) -> 
         WM_ENDSESSION if wp != 0 => win::save_files(),
         WM_DESTROY => {
             hook::remove();
+            tray::remove();
             win::save_files();
             unsafe { PostQuitMessage(0) };
         }
+        _ if msg == TASKBAR.get() => tray::show(),
         _ => return unsafe { DefWindowProcW(hwnd, msg, wp, lp) },
     }
     0

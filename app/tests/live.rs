@@ -11,6 +11,7 @@ use std::time::{Duration, Instant};
 use windows_sys::Win32::Foundation::{HWND, LPARAM, LRESULT, POINT, RECT, WPARAM};
 use windows_sys::Win32::Graphics::Gdi::ClientToScreen;
 use windows_sys::Win32::UI::Input::KeyboardAndMouse::*;
+use windows_sys::Win32::UI::Shell::*;
 use windows_sys::Win32::UI::WindowsAndMessaging::*;
 
 // The same number as in src/win.rs; a test cannot use the program's own code.
@@ -81,6 +82,7 @@ struct Live {
 
 impl Live {
     fn start(name: &str, state: &str) -> Live {
+        unsafe { SetProcessDPIAware() };
         let list = Command::new("tasklist").output().expect("tasklist runs").stdout;
         let list = String::from_utf8_lossy(&list).to_lowercase();
         for other in ["avrojoy.exe", "avro keyboard.exe", "bijoybayanno.exe", "bijoyrust.exe", "bijoy_rust.exe", "avro-lite.exe"] {
@@ -89,7 +91,7 @@ impl Live {
         let dir = std::env::temp_dir().join(format!("avrojoy-live-{name}-{}", std::process::id()));
         std::fs::create_dir_all(dir.join("Avrojoy")).unwrap();
         std::fs::write(dir.join("Avrojoy/state.txt"), state).unwrap();
-        let child = Command::new(env!("CARGO_BIN_EXE_avrojoy")).env("APPDATA", &dir).spawn().unwrap();
+        let child = avrojoy(&dir);
 
         let mut mouse = POINT::default();
         let (window, edit) = unsafe {
@@ -269,7 +271,7 @@ fn bar_never_takes_the_cursor() {
     let (w, y) = (r.right - r.left, (r.top + r.bottom) / 2);
     // Parts are 36, 136, 28, 32 and 32 wide.
     let x = |at: i32| r.left + at * w / 264;
-    let mut press = |at: i32| {
+    let press = |at: i32| {
         unsafe { SetCursorPos(x(at), y) };
         pump(50);
         for flags in [MOUSEEVENTF_LEFTDOWN, MOUSEEVENTF_LEFTUP] {
@@ -290,21 +292,112 @@ fn bar_never_takes_the_cursor() {
     t.quit();
 }
 
-/// Does not type, so it may run while someone works.
+/// Avrojoy in English, for the tests that do not type and may run while someone works.
+struct Quiet {
+    child: Child,
+    dir: PathBuf,
+}
+
+impl Quiet {
+    fn start(name: &str) -> Quiet {
+        unsafe { SetProcessDPIAware() };
+        assert!(find("AvrojoyBar").is_null(), "close Avrojoy first");
+        let dir = std::env::temp_dir().join(format!("avrojoy-quiet-{name}-{}", std::process::id()));
+        std::fs::create_dir_all(dir.join("Avrojoy")).unwrap();
+        let mut q = Quiet { child: avrojoy(&dir), dir };
+        q.ready();
+        q
+    }
+
+    fn ready(&mut self) {
+        wait("Avrojoy to start", 5.0, || !find("AvrojoyBar").is_null());
+        pump(300);
+        assert!(self.child.try_wait().unwrap().is_none(), "Avrojoy ended by itself");
+    }
+
+    fn quit(&mut self) {
+        unsafe { PostMessageW(find("AvrojoyBar"), QUIT, 0, 0) };
+        wait("Avrojoy to close", 3.0, || self.child.try_wait().unwrap().is_some_and(|code| code.success()));
+    }
+
+    fn state(&self) -> String {
+        std::fs::read_to_string(self.dir.join("Avrojoy/state.txt")).unwrap_or_default()
+    }
+}
+
+impl Drop for Quiet {
+    fn drop(&mut self) {
+        let _ = self.child.kill();
+        let _ = self.child.wait();
+        let _ = std::fs::remove_dir_all(&self.dir);
+    }
+}
+
+fn avrojoy(dir: &std::path::Path) -> Child {
+    Command::new(env!("CARGO_BIN_EXE_avrojoy")).env("APPDATA", dir).spawn().unwrap()
+}
+
 #[test]
 #[ignore = "needs that no other Avrojoy runs"]
 fn starts_once_and_closes() {
-    assert!(find("AvrojoyBar").is_null(), "close Avrojoy first");
-    let dir = std::env::temp_dir().join(format!("avrojoy-once-{}", std::process::id()));
-    let start = || Command::new(env!("CARGO_BIN_EXE_avrojoy")).env("APPDATA", &dir).spawn().unwrap();
+    let mut q = Quiet::start("once");
+    q.quit();
     // Two starts at the same moment, as after an impatient double click.
-    let mut both = [start(), start()];
+    let mut both = [avrojoy(&q.dir), avrojoy(&q.dir)];
     let mut ended = || both.iter_mut().filter_map(|c| c.try_wait().unwrap()).filter(|code| code.success()).count();
     wait("one of the two to end", 5.0, || ended() == 1);
     pump(300);
     assert_eq!(ended(), 1, "exactly one keeps running");
     unsafe { PostMessageW(find("AvrojoyBar"), QUIT, 0, 0) };
     wait("Avrojoy to close", 3.0, || ended() == 2);
-    assert!(dir.join("Avrojoy/state.txt").exists());
-    std::fs::remove_dir_all(&dir).unwrap();
+}
+
+#[test]
+#[ignore = "needs that no other Avrojoy runs"]
+fn hides_and_comes_back() {
+    let mut q = Quiet::start("hide");
+    let visible = || unsafe { IsWindowVisible(find("AvrojoyBar")) } != 0;
+    let click_hide = || unsafe {
+        let mut r = RECT::default();
+        GetClientRect(find("AvrojoyBar"), &mut r);
+        let at = (r.right * 248 / 264) as isize | ((r.bottom / 2) as isize) << 16;
+        PostMessageW(find("AvrojoyBar"), WM_LBUTTONDOWN, 1, at);
+        PostMessageW(find("AvrojoyBar"), WM_LBUTTONUP, 0, at);
+    };
+    assert!(visible());
+    click_hide();
+    wait("the bar to hide", 2.0, || !visible());
+    wait("the state file", 2.0, || q.state().contains("shown=0") && q.state().contains("told=1"));
+    let mut second = avrojoy(&q.dir);
+    wait("a second start to show the bar", 5.0, visible);
+    wait("the second copy to end", 3.0, || second.try_wait().unwrap().is_some());
+    click_hide();
+    wait("the bar to hide again", 2.0, || !visible());
+    q.quit();
+    q.child = avrojoy(&q.dir);
+    q.ready();
+    assert!(!visible(), "a hidden bar stays hidden at the next start");
+    q.quit();
+}
+
+#[test]
+#[ignore = "needs that no other Avrojoy runs"]
+fn tray_icon_survives_a_new_taskbar() {
+    let mut q = Quiet::start("tray");
+    let bar = find("AvrojoyBar");
+    let icon = || unsafe {
+        let id = NOTIFYICONIDENTIFIER { cbSize: size_of::<NOTIFYICONIDENTIFIER>() as u32, hWnd: bar, uID: 1, ..Default::default() };
+        Shell_NotifyIconGetRect(&id, &mut RECT::default()) == 0
+    };
+    wait("the tray icon", 3.0, icon);
+    unsafe {
+        // The real thing starts with an empty taskbar, so take the icon away first.
+        let data = NOTIFYICONDATAW { cbSize: size_of::<NOTIFYICONDATAW>() as u32, hWnd: bar, uID: 1, ..Default::default() };
+        Shell_NotifyIconW(NIM_DELETE, &data);
+        wait("the icon to go", 2.0, || !icon());
+        PostMessageW(bar, RegisterWindowMessageW(wide("TaskbarCreated").as_ptr()), 0, 0);
+    }
+    wait("the tray icon to come back", 3.0, icon);
+    q.quit();
+    assert!(!icon(), "no dead icon stays behind");
 }
