@@ -48,10 +48,12 @@ fn pump(ms: u64) {
                 DispatchMessageW(&msg);
             }
         }
-        if Instant::now() >= end {
+        let left = end.saturating_duration_since(Instant::now()).as_millis() as u32;
+        if left == 0 {
             return;
         }
-        std::thread::sleep(Duration::from_millis(2));
+        // Wakes up at once for a key, as a real program does.
+        unsafe { MsgWaitForMultipleObjects(0, null(), 0, left, QS_ALLINPUT) };
     }
 }
 
@@ -342,6 +344,7 @@ fn list_shows_under_the_cursor() {
     let shown = || unsafe { IsWindowVisible(find("AvrojoyList")) } != 0;
     assert!(unsafe { IsWindowVisible(find("AvrojoyBar")) } == 0, "it works with a hidden bar");
     t.keys(&[F12]);
+    pump(1000); // the first switch to Bangla loads the word list
     t.text("sikkha");
     wait("the list", 3.0, shown);
     let (mut list, mut cursor) = (RECT::default(), POINT::default());
@@ -353,15 +356,9 @@ fn list_shows_under_the_cursor() {
         GetWindowRect(find("AvrojoyList"), &mut list);
     }
     assert!((0..=10).contains(&(list.top - cursor.y)), "the list is at {}, the cursor ends at {}", list.top, cursor.y);
-    let first = t.shown();
-    for _ in 0..20 {
-        t.keys(&[VK_DOWN]);
-        if t.shown() == "শিক্ষা" {
-            break;
-        }
-    }
-    assert_ne!(first, "শিক্ষা");
-    assert_eq!(t.shown(), "শিক্ষা");
+    assert_eq!(t.shown(), "সিক্ষা");
+    t.keys(&[VK_DOWN]);
+    wait("the second word", 1.0, || t.shown() == "শিক্ষা");
     t.text(" ");
     wait("the list to close", 1.0, || !shown());
     t.expect("শিক্ষা ");
