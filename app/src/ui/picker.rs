@@ -88,14 +88,8 @@ impl Picker {
         let all = rows.len();
         *job.lock().unwrap() = Job::Working { done: 0, all };
         std::thread::spawn(move || {
-            let (place, mut problems) = (fonts::place(), Vec::new());
-            for (done, &i) in rows.iter().enumerate() {
-                *job.lock().unwrap() = Job::Working { done, all };
-                if let Err(e) = fonts::add(&place, &pack, &pack.families[i]) {
-                    problems.push(format!("{}: {e}", pack.families[i].name));
-                }
-            }
-            fonts::tell();
+            let families: Vec<&Family> = rows.iter().map(|&i| &pack.families[i]).collect();
+            let problems = fonts::add_all(&pack, &families, |done| *job.lock().unwrap() = Job::Working { done, all });
             *job.lock().unwrap() = Job::Done(problems);
         });
     }

@@ -18,16 +18,19 @@ mod win;
 
 fn main() {
     let words: Vec<String> = std::env::args().skip(1).collect();
+    let own = std::env::current_exe().unwrap_or_default();
     let quiet = words.iter().any(|w| w == "--quiet");
     match words.first().map(String::as_str) {
         Some("--settings") => return ui::settings::open(),
         Some("--pad") => return ui::pad::open(),
         Some("--uninstall") => std::process::exit(ui::setup::uninstall(quiet)),
+        Some("--add-fonts") => std::process::exit(ui::setup::fonts_for_everyone(&own, Some(words.get(1).map_or("", String::as_str)))),
+        Some("--remove-fonts") => std::process::exit(ui::setup::fonts_for_everyone(&own, None)),
         _ => {}
     }
     // The same program with fonts attached to its end is a Setup.
-    match std::env::current_exe().ok().and_then(|own| Some((pack::attached(&own)?, own))) {
-        Some((program, own)) => std::process::exit(ui::setup::open(own, program, quiet)),
+    match pack::attached(&own) {
+        Some(program) => std::process::exit(ui::setup::open(own, program, quiet)),
         None => win::run(),
     }
 }

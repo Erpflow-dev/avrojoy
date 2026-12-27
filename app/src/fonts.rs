@@ -2,13 +2,13 @@
 //! Ours are recognised by their names, so fonts that were on the PC before are never touched.
 
 use crate::pack::{Face, Family, Pack};
-use crate::{reg, win::wide};
+use crate::{reg, win, win::wide};
 use avrojoy_text::codes::Kind;
 use std::path::{Path, PathBuf};
 use std::ptr::{null, null_mut};
 use windows_sys::Win32::Foundation::{LPARAM, RECT};
 use windows_sys::Win32::Graphics::Gdi::*;
-use windows_sys::Win32::System::Registry::{HKEY, HKEY_CURRENT_USER};
+use windows_sys::Win32::System::Registry::{HKEY, HKEY_CURRENT_USER, HKEY_LOCAL_MACHINE};
 use windows_sys::Win32::UI::WindowsAndMessaging::{HWND_BROADCAST, PostMessageW, WM_FONTCHANGE};
 
 /// Where fonts live: a folder, and the registry key with their list.
@@ -21,10 +21,71 @@ const KEY: &str = r"Software\Microsoft\Windows NT\CurrentVersion\Fonts";
 /// How the names of our files begin.
 const OURS: &str = "Avrojoy-";
 
-/// The fonts of this Windows user.
+/// The fonts of this Windows user, or of everyone where Windows has no others.
 pub fn place() -> Place {
-    let base = PathBuf::from(std::env::var_os("LOCALAPPDATA").unwrap_or_default());
-    Place { dir: base.join(r"Microsoft\Windows\Fonts"), root: HKEY_CURRENT_USER }
+    place_for(win::build())
+}
+
+/// Before Windows 10 version 1809 a font is there for all users, and only an administrator may add one.
+fn for_everyone(build: u32) -> bool {
+    build < 17763
+}
+
+fn place_for(build: u32) -> Place {
+    let base = |name: &str| PathBuf::from(std::env::var_os(name).unwrap_or_default());
+    if for_everyone(build) {
+        Place { dir: base("WINDIR").join("Fonts"), root: HKEY_LOCAL_MACHINE }
+    } else {
+        Place { dir: base("LOCALAPPDATA").join(r"Microsoft\Windows\Fonts"), root: HKEY_CURRENT_USER }
+    }
+}
+
+/// Adds families and tells every program. Returns what went wrong, by font. `step` hears which one is next.
+/// Where only an administrator may do it, Windows asks the person once.
+pub fn add_all(pack: &Pack, families: &[&Family], step: impl Fn(usize)) -> Vec<String> {
+    if families.is_empty() {
+        return Vec::new();
+    }
+    if for_everyone(win::build()) {
+        let names: Vec<&str> = families.iter().map(|f| f.name.as_str()).collect();
+        // The other copy of this program tells only whether all went well.
+        return match win::run_as_administrator(&format!("--add-fonts \"{}\"", names.join("|"))) {
+            None => vec!["Windows was not allowed to add the fonts".to_string()],
+            Some(_) => names.into_iter().filter(|name| !have(name)).map(String::from).collect(),
+        };
+    }
+    let place = place();
+    let mut problems = Vec::new();
+    for (i, family) in families.iter().enumerate() {
+        step(i);
+        if let Err(e) = add(&place, pack, family) {
+            problems.push(format!("{}: {e}", family.name));
+        }
+    }
+    tell();
+    problems
+}
+
+/// For the copy that runs as administrator: names with `|` between them. Only fonts from our own file.
+pub fn add_named(place: &Place, pack: &Pack, names: &str) -> Result<(), String> {
+    let families: Option<Vec<&Family>> = names.split('|').map(|name| pack.families.iter().find(|f| f.name == name)).collect();
+    let families = families.ok_or("This font is not in the file")?;
+    let problem = |f: &&Family| add(place, pack, f).err().map(|e| format!("{}: {e}", f.name));
+    let problems: Vec<String> = families.iter().filter_map(problem).collect();
+    tell();
+    if problems.is_empty() { Ok(()) } else { Err(problems.join("; ")) }
+}
+
+/// Removes the fonts that Avrojoy added, for uninstall. Returns the files that stay.
+pub fn remove_all() -> Vec<PathBuf> {
+    let place = place();
+    if for_everyone(win::build()) {
+        win::run_as_administrator("--remove-fonts");
+        return added(&place);
+    }
+    let left = remove_added(&place);
+    tell();
+    left
 }
 
 /// Can Windows use a font with this name, whoever added it?
@@ -55,7 +116,7 @@ fn value(file: &Path) -> String {
 }
 
 /// Adds every style of a family, or none. `tell` lets open programs know afterwards.
-pub fn add(place: &Place, pack: &Pack, family: &Family) -> Result<(), String> {
+fn add(place: &Place, pack: &Pack, family: &Family) -> Result<(), String> {
     for (i, face) in family.faces.iter().enumerate() {
         if let Err(e) = add_one(place, pack, face) {
             for done in &family.faces[..i] {
@@ -95,7 +156,7 @@ fn add_one(place: &Place, pack: &Pack, face: &Face) -> std::io::Result<()> {
 }
 
 /// Tells all programs that the list of fonts changed. Posted, because sending waits for programs that hang.
-pub fn tell() {
+fn tell() {
     unsafe { PostMessageW(HWND_BROADCAST, WM_FONTCHANGE, 0, 0) };
 }
 
@@ -230,6 +291,25 @@ mod tests {
         assert_eq!(sample(&jamrul, "No such font", Kind::Unicode, size, 24), None, "another font in its place");
         assert_eq!(sample(&jamrul[..jamrul.len() / 2], "Jamrul", Kind::Unicode, size, 24), None);
         assert_ne!(sample(&font("mitra.ttf"), "Mitra Mono", Kind::Unicode, size, 24).unwrap(), picture);
+    }
+
+    #[test]
+    fn older_windows_has_fonts_only_for_everyone() {
+        assert_eq!([7601, 17762, 17763, 26300].map(for_everyone), [true, true, false, false]);
+        assert!(crate::win::build() >= 7600);
+        assert!(place_for(7601).dir.ends_with("Fonts") && place_for(7601).root == HKEY_LOCAL_MACHINE);
+        assert!(place_for(26300).dir.ends_with(r"Microsoft\Windows\Fonts") && place_for(26300).root == HKEY_CURRENT_USER);
+    }
+
+    #[test]
+    fn only_fonts_from_the_pack_are_added_by_name() {
+        let t = Test::new("names");
+        let pack = t.pack(&[("unicode", "MuktiNarrow", "muktinarrow.ttf", b"no font"), ("unicode", "Other", "other.ttf", b"no font")]);
+        for names in ["MuktiNarrow|No such font", "", "|", r"..\MuktiNarrow", "MuktiNarrow|"] {
+            assert_eq!(add_named(&t.place(), &pack, names), Err("This font is not in the file".to_string()), "{names}");
+        }
+        assert!(!t.place().dir.exists(), "nothing was tried");
+        assert!(add_named(&t.place(), &pack, "MuktiNarrow|Other").unwrap_err().contains("Other: "), "both were tried");
     }
 
     #[test]

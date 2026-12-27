@@ -88,12 +88,22 @@ pub fn open(setup: PathBuf, program: u64, quiet: bool) -> i32 {
 fn alone(setup: &Path, program: u64, pack: &Pack) -> Result<(), String> {
     let (installed, choice) = install::found(&install::places());
     copy(setup, program, choice)?;
+    let usual = wanted(installed.is_none(), choice.bijoy || choice.word, false, pack).unwrap_or_default();
+    let missing: Vec<&Family> = pack.families.iter().filter(|f| usual.contains(&f.name.as_str()) && !fonts::have(&f.name)).collect();
+    let problems = fonts::add_all(pack, &missing, |_| {});
+    if problems.is_empty() { Ok(()) } else { Err(format!("Avrojoy is installed, but these fonts could not be added: {}", problems.join("; "))) }
+}
+
+/// The copy that runs as administrator, for fonts on older Windows. Shows nothing; returns the exit code.
+pub fn fonts_for_everyone(own: &Path, add: Option<&str>) -> i32 {
     let place = fonts::place();
-    let usual = if installed.is_none() { usual(pack, choice.bijoy || choice.word) } else { Vec::new() };
-    let missing = |f: &&Family| usual.contains(&f.name.as_str()) && !fonts::have(&f.name);
-    let done = pack.families.iter().filter(missing).try_for_each(|f| fonts::add(&place, pack, f));
-    fonts::tell();
-    done
+    let Some(names) = add else { return !fonts::remove_added(&place).is_empty() as i32 };
+    // A Setup has the fonts at its end, the installed program beside it.
+    let pack = match crate::pack::attached(own) {
+        Some(program) => Pack::open(own, program),
+        None => Pack::open(&own.with_file_name("fonts.pack"), 0),
+    };
+    pack.map_err(|e| e.to_string()).and_then(|pack| fonts::add_named(&place, &pack, names)).is_err() as i32
 }
 
 /// Installs the program. A copy that ran before runs again afterwards, whether it worked or not.
@@ -112,8 +122,8 @@ pub fn uninstall(quiet: bool) -> i32 {
     if !quiet && !win::ask("Remove Avrojoy from this PC? Your settings are kept.") {
         return 1;
     }
-    let (places, place) = (install::places(), fonts::place());
-    let files = fonts::added(&place).len();
+    let places = install::places();
+    let files = fonts::added(&fonts::place()).len();
     let keep = quiet || files == 0 || win::ask(&format!("Keep the {files} font files that Avrojoy added? Documents may need them."));
     let still_there = match install::uninstall(&places) {
         Ok(there) => there,
@@ -126,11 +136,10 @@ pub fn uninstall(quiet: bool) -> i32 {
     };
     let mut text = "Avrojoy is removed.".to_string();
     if !keep {
-        let left = fonts::remove_added(&place);
-        fonts::tell();
+        let left = fonts::remove_all();
         if !left.is_empty() {
             let names: Vec<_> = left.iter().filter_map(|f| f.file_name()).map(|n| n.to_string_lossy()).collect();
-            text += &format!("\n\nThese fonts are open in another program and stay: {}", names.join(", "));
+            text += &format!("\n\nThese font files stay, because another program may be using them: {}", names.join(", "));
         }
     }
     if !quiet {

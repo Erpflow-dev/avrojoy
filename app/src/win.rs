@@ -9,7 +9,11 @@ use std::ptr::{null, null_mut};
 use std::sync::atomic::{AtomicIsize, Ordering::Relaxed};
 use windows_sys::Win32::Foundation::{CloseHandle, ERROR_ALREADY_EXISTS, FARPROC, GetLastError, HWND, LPARAM};
 use windows_sys::Win32::System::LibraryLoader::{GetModuleHandleW, GetProcAddress};
-use windows_sys::Win32::System::Threading::{CreateMutexW, OpenProcess, PROCESS_SYNCHRONIZE, WaitForMultipleObjects};
+use windows_sys::Win32::System::SystemInformation::OSVERSIONINFOW;
+use windows_sys::Win32::System::Threading::{
+    CreateMutexW, GetExitCodeProcess, INFINITE, OpenProcess, PROCESS_SYNCHRONIZE, WaitForMultipleObjects, WaitForSingleObject,
+};
+use windows_sys::Win32::UI::Shell::{SEE_MASK_NOASYNC, SEE_MASK_NOCLOSEPROCESS, SHELLEXECUTEINFOW, ShellExecuteExW};
 use windows_sys::Win32::UI::WindowsAndMessaging::*;
 
 /// The mode, the list or the picks changed.
@@ -67,6 +71,42 @@ pub fn wide(s: &str) -> Vec<u16> {
 /// that links to a missing function does not start at all.
 pub fn function(dll: &str, name: &std::ffi::CStr) -> FARPROC {
     unsafe { GetProcAddress(GetModuleHandleW(wide(dll).as_ptr()), name.as_ptr().cast()) }
+}
+
+/// The build number of Windows: 7601 is Windows 7, 17763 is Windows 10 version 1809. GetVersionEx would lie
+/// to a program that does not list every Windows in its manifest.
+pub fn build() -> u32 {
+    let mut info = OSVERSIONINFOW { dwOSVersionInfoSize: size_of::<OSVERSIONINFOW>() as u32, ..Default::default() };
+    if let Some(f) = function("ntdll.dll", c"RtlGetVersion") {
+        let f: unsafe extern "system" fn(*mut OSVERSIONINFOW) -> i32 = unsafe { std::mem::transmute(f) };
+        unsafe { f(&mut info) };
+    }
+    info.dwBuildNumber
+}
+
+/// Starts this same file as administrator, waits for it and returns its exit code. None: the person said no.
+pub fn run_as_administrator(words: &str) -> Option<u32> {
+    let own = wide(&std::env::current_exe().ok()?.display().to_string());
+    let (verb, words) = (wide("runas"), wide(words));
+    let mut info = SHELLEXECUTEINFOW {
+        cbSize: size_of::<SHELLEXECUTEINFOW>() as u32,
+        fMask: SEE_MASK_NOCLOSEPROCESS | SEE_MASK_NOASYNC,
+        lpVerb: verb.as_ptr(),
+        lpFile: own.as_ptr(),
+        lpParameters: words.as_ptr(),
+        nShow: SW_SHOWNORMAL,
+        ..Default::default()
+    };
+    unsafe {
+        if ShellExecuteExW(&mut info) == 0 || info.hProcess.is_null() {
+            return None;
+        }
+        let mut code = 1;
+        WaitForSingleObject(info.hProcess, INFINITE);
+        GetExitCodeProcess(info.hProcess, &mut code);
+        CloseHandle(info.hProcess);
+        Some(code)
+    }
 }
 
 /// The bar of the running copy, also when it is hidden. Null = not running.
