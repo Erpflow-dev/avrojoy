@@ -8,6 +8,7 @@ publish = false
 [dependencies]
 avrojoy_text = { path = "../text" }
 eframe = { version = "0.38.1", default-features = false, features = ["glow", "default_fonts"] }
+miniz_oxide = "0.8"
 png = "0.18"
 raw-window-handle = "0.6"
 # Only for the text cursor in programs that draw their own (accessibility is a COM interface).

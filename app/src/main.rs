@@ -7,6 +7,7 @@ mod draw;
 mod files;
 mod hook;
 mod list;
+mod pack;
 mod place;
 mod tray;
 mod ui;

@@ -1,3 +1,5 @@
 /target
 # The Bijoy layout files may not be shared without permission. Without them the program builds with Avro only.
 /text/layouts/
+# Fonts whose owners have not agreed to sharing. Setup is built without them there.
+/fonts/private/

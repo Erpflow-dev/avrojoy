@@ -83,6 +83,7 @@ version = "0.1.0"
 dependencies = [
  "avrojoy_text",
  "eframe",
+ "miniz_oxide 0.8.9",
  "png",
  "raw-window-handle",
  "windows",

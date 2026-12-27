@@ -1,0 +1,20 @@
+# file	family	kind	licence	owner
+AdorshoLipi_20-07-2007.ttf	AdorshoLipi	unicode	GPL	Partha sarathi Pal
+AponaLohit.ttf	AponaLohit	unicode	GPL	Apona, from Lohit Bengali
+Bangla.ttf	Bangla	unicode	GPL	
+BenSen.ttf	BenSen	unicode	GPL	Subrata Sen
+BenSenHandwriting.ttf	BenSenHandwriting	unicode	GPL	Subrata Sen
+Lohit_14-04-2007.ttf	Ekushey Lohit	unicode	OFL	Ekushey, from Lohit Bengali
+JamrulNormal.ttf	Jamrul	unicode	GPL	Deepayan Sarkar
+kalpurush.ttf	Kalpurush	unicode	OFL	Tanbin Islam Siyam
+mitra.ttf	Mitra Mono	unicode	May be distributed	Dr Anirban Mitra
+Mukti_1.99_PR.ttf	Mukti	unicode	GPL	Mukta Bangla Font Project
+muktinarrow.ttf	MuktiNarrow	unicode	GPL	Mukta Bangla Font Project
+Nikosh.ttf	Nikosh	unicode	CC BY-NC-ND	Election Commission of Bangladesh
+NikoshBAN.ttf	NikoshBAN	unicode	CC BY-NC-ND	Election Commission of Bangladesh
+NikoshGrameen.ttf	NikoshGrameem	unicode	CC BY-NC-ND	Election Commission of Bangladesh
+NikoshLight.ttf	NikoshLight	unicode	CC BY-NC-ND	Election Commission of Bangladesh
+NikoshLightBan.ttf	NikoshLightBAN	unicode	CC BY-NC-ND	Election Commission of Bangladesh
+sagarnormal.ttf	Sagar	unicode	GPL	Omi Azad
+Siyamrupali.ttf	Siyam Rupali	unicode	GPL	Tanbin Islam Siyam
+SolaimanLipi.ttf	SolaimanLipi	unicode	OFL	Solaiman Karim
