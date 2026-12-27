@@ -661,8 +661,8 @@ public final class Check extends Instrumentation {
 
     /** Everything on the screen but the keyboard. */
     private Stream<AccessibilityNodeInfo> windows() {
-        return ui.getWindows().stream().filter(w -> w.getType() == AccessibilityWindowInfo.TYPE_APPLICATION && w.getRoot() != null)
-                .flatMap(w -> all(w.getRoot()).stream());
+        return ui.getWindows().stream().filter(w -> w.getType() == AccessibilityWindowInfo.TYPE_APPLICATION)
+                .map(AccessibilityWindowInfo::getRoot).filter(Objects::nonNull).flatMap(root -> all(root).stream());
     }
 
     private AccessibilityNodeInfo written(String text) {
@@ -783,7 +783,10 @@ public final class Check extends Instrumentation {
 
     private static List<AccessibilityNodeInfo> all(AccessibilityNodeInfo node) {
         List<AccessibilityNodeInfo> all = new ArrayList<>(List.of(node));
-        for (int i = 0; i < node.getChildCount(); i++) if (node.getChild(i) != null) all.addAll(all(node.getChild(i)));
+        for (int i = 0; i < node.getChildCount(); i++) {
+            AccessibilityNodeInfo child = node.getChild(i); // asked once: a window that opens still changes
+            if (child != null) all.addAll(all(child));
+        }
         return all;
     }
 
