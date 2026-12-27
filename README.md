@@ -2,7 +2,21 @@
 <h1 align="center">Avrojoy</h1>
 <p align="center">Avro and Bijoy style Bangla typing in one small app.<br>অভ্র ও বিজয়, এক অ্যাপে।</p>
 
-**Status: the typing app, the Word buttons and Setup are being tested. There is nothing to download yet.**
+**Status: first test version, 0.2.0.** It was tested on one Windows 11 PC so far. If something goes wrong, please
+[tell us](https://github.com/Erpflow-dev/avrojoy/issues).
+
+## Download
+
+From the [releases page](https://github.com/Erpflow-dev/avrojoy/releases):
+
+| Your Windows | File |
+|---|---|
+| Windows 10 or 11 | `AvrojoySetup.exe` |
+| Windows 7, 8, or a 32-bit Windows | `AvrojoySetup-Windows7.exe`. Nobody has tried it on a real Windows 7 yet |
+
+Start it, tick the fonts you want, and press Install. Then F12 switches between English and Bangla. The file is not signed,
+so Windows may warn about an unknown publisher. These files have the Avro keyboards, not Bijoy: its layout files belong to
+their owner.
 
 ## What it is meant to do
 
@@ -14,9 +28,9 @@
 
 ## Systems
 
-Windows 10 and 11 come first. It also builds for Windows 7, but nobody has tried it there yet. Linux and macOS are planned.
+Windows 10 and 11 come first. There is a file for Windows 7 too, not yet tried there. Linux and macOS are planned.
 
-## Try it
+## Build it yourself
 
 You need Windows and [Rust](https://rustup.rs) with the Visual Studio build tools.
 
