@@ -16,10 +16,18 @@
 
 Windows 10 and 11 come first. Windows 7, Linux and macOS are planned.
 
-## Licence and credits
+## Licence: non-commercial use only
 
-[Mozilla Public License 2.0](LICENSE). The Avro Phonetic rules come from
-[Avro Keyboard](https://www.omicronlab.com/) by OmicronLab. The letter in the logo is from the
-[Kalpurush](https://github.com/potasiyam/Kalpurush) font.
+Avrojoy is free, and it is not a commercial project. You may use, share and change it for any non-commercial purpose,
+such as personal use, study, teaching, charity or government work. **Nobody may sell it or use it for commercial
+purposes.** The full terms are in [LICENSE](LICENSE) (PolyForm Noncommercial 1.0.0).
+
+Parts that come from other projects keep their own licences. Files based on Avro Keyboard will be marked as
+Mozilla Public License 2.0, because their authors chose that.
+
+## Credits
+
+The Avro Phonetic rules come from [Avro Keyboard](https://www.omicronlab.com/) by OmicronLab. The letter in the logo is
+from the [Kalpurush](https://github.com/potasiyam/Kalpurush) font (Open Font License).
 
 Avrojoy is an independent project. It is not made or approved by OmicronLab or by the owners of Bijoy.
