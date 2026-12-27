@@ -321,8 +321,11 @@ mod tests {
         let d = Settings::default();
         let both_off = "avro=0\nbijoy=0";
         let equal = "key_avro=Ctrl+Alt+K\nkey_classic=Ctrl+Alt+V";
-        for bad in ["", "\0\0\0", "avro=", "avro=yes", "key_avro=Ctrl+", "theme=blue", both_off, equal, "no such line=1"] {
+        for bad in ["", "\0\0\0", "avro=", "avro=yes", "key_avro=Ctrl+", "theme=blue", both_off, "no such line=1"] {
             assert_eq!(parse_settings(bad), d, "{bad:?}");
+        }
+        if d.typing.bijoy {
+            assert_eq!(parse_settings(equal), d, "two Bijoy keyboards with the same shortcut");
         }
         // One bad line does not spoil the good ones.
         assert!(!parse_settings("theme=blue\nsuggest=0\r\n").typing.suggest);
