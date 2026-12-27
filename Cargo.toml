@@ -1,0 +1,11 @@
+[workspace]
+members = ["text"]
+resolver = "3"
+
+# Small and fast: size-optimised, one codegen unit, no symbols.
+[profile.release]
+opt-level = "s"
+lto = true
+codegen-units = 1
+panic = "abort"
+strip = true
