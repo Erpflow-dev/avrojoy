@@ -75,12 +75,6 @@ fn is_modifier(vk: u32) -> bool {
     matches!(vk, 0x10..=0x12 | 0x14 | 0x5B | 0x5C | 0x90 | 0xA0..=0xA5)
 }
 
-/// Keys that move the text cursor or leave the word: arrows, Home, End, Page Up, Page Down,
-/// Delete, Tab, Enter, Esc.
-fn moves_cursor(vk: u32) -> bool {
-    matches!(vk, 0x21..=0x28 | 0x2E | 0x09 | 0x0D | 0x1B)
-}
-
 pub struct Typing {
     config: Config,
     mode: Mode,
@@ -220,6 +214,11 @@ impl Typing {
         &self.choices
     }
 
+    /// True while a new pick is not saved yet.
+    pub fn picks_waiting(&self) -> bool {
+        self.picked
+    }
+
     /// True once after a suggestion was picked, so the caller saves the picks.
     pub fn take_picked(&mut self) -> bool {
         std::mem::take(&mut self.picked)
@@ -278,17 +277,16 @@ impl Typing {
                 used
             }
             Mode::Avro(i) => self.avro.fixed_key(vk, m.shift, m.caps, altgr, &layout::all()[i - 1], out),
-            Mode::Bijoy(_) => {
-                let used = self.bijoy.as_mut().is_some_and(|e| e.key(vk, m.shift, out).is_some());
-                if moves_cursor(vk) {
-                    self.forget();
-                }
-                used
-            }
+            Mode::Bijoy(_) => self.bijoy.as_mut().is_some_and(|e| e.key(vk, m.shift, out).is_some()),
         };
+        // The engines follow Space and Backspace themselves, and Avro also Enter and Tab. Any other key
+        // that goes to the program may move the cursor or type something we don't know about.
+        let avro = matches!(self.mode, Mode::Avro(_));
+        if !used && !matches!(vk, 0x20 | 0x08) && !(avro && matches!(vk, 0x0D | 0x09)) {
+            self.forget();
+        }
         if self.alt_hidden && !used && !matches!(vk, 0x20 | 0x0D | 0x08) {
             // The program must see this key together with Alt, as in right Alt+F4.
-            self.forget();
             out.push(Action::WithAlt(vk));
             return true;
         }
@@ -428,6 +426,34 @@ mod tests {
                 go(&mut t);
                 assert_eq!(next(&mut t), [text(want)], "{mode:?} after {name}");
             }
+        }
+    }
+
+    /// A comma in Bijoy, F3 (find next) or letters sent by another program (0xE7) go straight to the
+    /// program, so what the engine remembers is no longer next to the cursor.
+    #[test]
+    fn keys_nobody_uses_end_the_word() {
+        for &(mode, first, next, shift, want) in JOINS {
+            for other in [0xBC, 0x72, 0xE7] {
+                let mut t = started(mode);
+                for &vk in first {
+                    press(&mut t, vk, mods());
+                }
+                if press(&mut t, other, mods()).0 {
+                    continue; // Avro types the comma itself
+                }
+                assert_eq!(press(&mut t, next, Mods { shift, ..mods() }).1, [text(want)], "{mode:?} after {other:#x}");
+            }
+        }
+    }
+
+    /// After Space, Enter and Tab a fixed Avro layout starts the next word with a full vowel.
+    #[test]
+    fn full_vowel_starts_a_word() {
+        for vk in [0x20, 0x0D, 0x09] {
+            let mut t = started(Mode::Avro(1)); // Probhat
+            press(&mut t, vk, mods());
+            assert_eq!(press(&mut t, 0x41, mods()).1, [text("আ")], "after {vk:#x}");
         }
     }
 

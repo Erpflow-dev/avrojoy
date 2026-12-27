@@ -1,0 +1,195 @@
+//! Listens to the keyboard and mouse, and sends the letters to the program in front.
+
+use crate::win::{self, CHANGED, with};
+use avrojoy_text::bijoy::Action;
+use avrojoy_text::typing::Mods;
+use std::cell::Cell;
+use std::ptr::null_mut;
+use windows_sys::Win32::Foundation::{HWND, LPARAM, LRESULT, WPARAM};
+use windows_sys::Win32::System::LibraryLoader::GetModuleHandleW;
+use windows_sys::Win32::UI::Accessibility::{HWINEVENTHOOK, SetWinEventHook, UnhookWinEvent};
+use windows_sys::Win32::UI::Input::KeyboardAndMouse::*;
+use windows_sys::Win32::UI::WindowsAndMessaging::*;
+
+/// Marks our own keys ("AVRJ"). Keys typed by other programs count as real keys.
+const TAG: usize = 0x4156_524A;
+
+/// Our Settings and writing pad windows carry this window property.
+pub const OWN_WINDOW: &str = "AvrojoyWindow";
+
+thread_local! {
+    static KEYS: Cell<HHOOK> = const { Cell::new(null_mut()) };
+    static MOUSE: Cell<HHOOK> = const { Cell::new(null_mut()) };
+    static FRONT: Cell<HWINEVENTHOOK> = const { Cell::new(null_mut()) };
+}
+
+/// Starts listening, again if needed. Windows silently drops a listener that once answered too late.
+pub fn install() {
+    unsafe {
+        let old = KEYS.replace(SetWindowsHookExW(WH_KEYBOARD_LL, Some(on_key), GetModuleHandleW(std::ptr::null()), 0));
+        if !old.is_null() {
+            UnhookWindowsHookEx(old);
+        }
+        if FRONT.get().is_null() {
+            let flags = WINEVENT_OUTOFCONTEXT | WINEVENT_SKIPOWNPROCESS;
+            FRONT.set(SetWinEventHook(EVENT_SYSTEM_FOREGROUND, EVENT_SYSTEM_FOREGROUND, null_mut(), Some(on_front), 0, 0, flags));
+        }
+    }
+}
+
+pub fn remove() {
+    watch_mouse(false);
+    unsafe {
+        UnhookWindowsHookEx(KEYS.replace(null_mut()));
+        UnhookWinEvent(FRONT.replace(null_mut()));
+    }
+}
+
+/// The mouse is only listened to while a click can matter.
+pub fn watch_mouse(on: bool) {
+    unsafe {
+        if on && MOUSE.get().is_null() {
+            MOUSE.set(SetWindowsHookExW(WH_MOUSE_LL, Some(on_mouse), GetModuleHandleW(std::ptr::null()), 0));
+        } else if !on && !MOUSE.get().is_null() {
+            UnhookWindowsHookEx(MOUSE.replace(null_mut()));
+        }
+    }
+}
+
+enum Front {
+    /// Settings or the writing pad: keys pass through untouched.
+    Ours,
+    /// The taskbar gets the keyboard for a moment when the tray icon is clicked.
+    Taskbar,
+    Program(isize),
+}
+
+fn front(hwnd: HWND) -> Front {
+    let mut name = [0u16; 64];
+    let (name, ours) = unsafe {
+        let n = GetClassNameW(hwnd, name.as_mut_ptr(), name.len() as i32);
+        (String::from_utf16_lossy(&name[..n.max(0) as usize]), GetPropW(hwnd, win::wide(OWN_WINDOW).as_ptr()))
+    };
+    match name.as_str() {
+        _ if !ours.is_null() => Front::Ours,
+        crate::bar::CLASS => Front::Ours,
+        "Shell_TrayWnd" | "NotifyIconOverflowWindow" | "TopLevelWindowForOverflowXamlIsland" => Front::Taskbar,
+        _ => Front::Program(hwnd as isize),
+    }
+}
+
+fn down(vk: u16) -> bool {
+    unsafe { GetAsyncKeyState(vk as i32) < 0 }
+}
+
+fn mods() -> Mods {
+    Mods {
+        shift: down(VK_SHIFT),
+        caps: unsafe { GetKeyState(VK_CAPITAL as i32) & 1 != 0 },
+        lctrl: down(VK_LCONTROL),
+        rctrl: down(VK_RCONTROL),
+        lalt: down(VK_LMENU),
+        ralt: down(VK_RMENU),
+        win: down(VK_LWIN) || down(VK_RWIN),
+    }
+}
+
+/// One real key. True = hide it from the program.
+fn key(vk: u32, up: bool) -> bool {
+    if up {
+        return with(|a| a.typing.release(vk));
+    }
+    let front = front(unsafe { GetForegroundWindow() });
+    if matches!(front, Front::Ours) {
+        return false;
+    }
+    let (m, mut out) = (mods(), Vec::new());
+    let (hide, changed) = with(|a| {
+        let t = &mut a.typing;
+        let (mode, listed) = (t.mode(), t.list().0.len() > 1);
+        if let Front::Program(w) = front {
+            t.window(w);
+        }
+        let hide = t.press(vk, m, &mut out);
+        (hide, listed || mode != t.mode() || t.list().0.len() > 1)
+    });
+    send(&out);
+    if changed {
+        win::post(CHANGED);
+    }
+    hide
+}
+
+unsafe extern "system" fn on_key(code: i32, wp: WPARAM, lp: LPARAM) -> LRESULT {
+    if code == HC_ACTION as i32 {
+        let k = unsafe { &*(lp as *const KBDLLHOOKSTRUCT) };
+        // Our own keys come through here in the middle of `send`.
+        if k.dwExtraInfo != TAG && key(k.vkCode, k.flags & LLKHF_UP != 0) {
+            return 1;
+        }
+    }
+    unsafe { CallNextHookEx(null_mut(), code, wp, lp) }
+}
+
+/// A click can move the text cursor within the same window.
+unsafe extern "system" fn on_mouse(code: i32, wp: WPARAM, lp: LPARAM) -> LRESULT {
+    if code == HC_ACTION as i32 && matches!(wp as u32, WM_LBUTTONDOWN | WM_RBUTTONDOWN | WM_MBUTTONDOWN) {
+        let listed = with(|a| {
+            let listed = a.typing.list().0.len() > 1;
+            a.typing.forget();
+            listed
+        });
+        if listed {
+            win::post(CHANGED);
+        }
+    }
+    unsafe { CallNextHookEx(null_mut(), code, wp, lp) }
+}
+
+unsafe extern "system" fn on_front(_: HWINEVENTHOOK, _: u32, hwnd: HWND, _: i32, _: i32, _: u32, _: u32) {
+    if let Front::Program(w) = front(hwnd) {
+        with(|a| a.typing.window(w));
+        win::post(CHANGED);
+    }
+}
+
+/// Types into the program in front.
+pub fn send(actions: &[Action]) {
+    let mut v: Vec<INPUT> = Vec::with_capacity(16);
+    let mut put = |vk: u16, scan: u16, flags: u32| {
+        let ki = KEYBDINPUT { wVk: vk, wScan: scan, dwFlags: flags, time: 0, dwExtraInfo: TAG };
+        v.push(INPUT { r#type: INPUT_KEYBOARD, Anonymous: INPUT_0 { ki } });
+    };
+    for a in actions {
+        match a {
+            Action::Text(t) => {
+                for u in t.encode_utf16() {
+                    put(0, u, KEYEVENTF_UNICODE);
+                    put(0, u, KEYEVENTF_UNICODE | KEYEVENTF_KEYUP);
+                }
+            }
+            Action::Backspace => {
+                put(VK_BACK, 0, 0);
+                put(VK_BACK, 0, KEYEVENTF_KEYUP);
+            }
+            Action::Left | Action::Right => {
+                // A held Shift would turn the move into a selection.
+                let shifts: Vec<u16> = [VK_LSHIFT, VK_RSHIFT].into_iter().filter(|vk| down(*vk)).collect();
+                shifts.iter().for_each(|&vk| put(vk, 0, KEYEVENTF_KEYUP));
+                let vk = if *a == Action::Left { VK_LEFT } else { VK_RIGHT };
+                put(vk, 0, KEYEVENTF_EXTENDEDKEY);
+                put(vk, 0, KEYEVENTF_EXTENDEDKEY | KEYEVENTF_KEYUP);
+                shifts.iter().for_each(|&vk| put(vk, 0, 0));
+            }
+            Action::WithAlt(vk) => {
+                put(VK_RMENU, 0, KEYEVENTF_EXTENDEDKEY);
+                put(*vk as u16, 0, 0);
+                put(*vk as u16, 0, KEYEVENTF_KEYUP);
+                put(VK_RMENU, 0, KEYEVENTF_EXTENDEDKEY | KEYEVENTF_KEYUP);
+            }
+        }
+    }
+    if !v.is_empty() {
+        unsafe { SendInput(v.len() as u32, v.as_ptr(), size_of::<INPUT>() as i32) };
+    }
+}
