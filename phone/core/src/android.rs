@@ -48,7 +48,7 @@ extern "system" fn Java_avrojoy_phone_Core_start<'a>(
     choices: JString<'a>,
 ) -> JString<'a> {
     // The word list takes a moment. Until it is there, words come without suggestions.
-    std::thread::spawn(suggest::preload);
+    let _ = std::thread::Builder::new().spawn(suggest::preload);
     answer(env, choices, |board, choices| {
         *board = Board::new(avro, bijoy, choices.unwrap_or_default());
         board.modes().join("\n")

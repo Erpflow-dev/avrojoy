@@ -2,7 +2,7 @@
 <!-- No permission at all: no internet, no storage. tools/phone.py refuses an app that has one.
      It also gives the app its lasting name, io.github.erpflow_dev.avrojoy. -->
 <manifest xmlns:android="http://schemas.android.com/apk/res/android" package="avrojoy.phone">
-    <application android:label="@string/app" android:icon="@mipmap/icon" android:allowBackup="false" android:extractNativeLibs="false"
+    <application android:label="@string/app" android:icon="@mipmap/icon" android:allowBackup="false" android:dataExtractionRules="@xml/transfer" android:extractNativeLibs="false"
         android:supportsRtl="false">
         <service android:name=".Keyboard" android:exported="true" android:permission="android.permission.BIND_INPUT_METHOD">
             <intent-filter>

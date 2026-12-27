@@ -222,6 +222,13 @@ impl Typing {
         self.bijoy.as_ref().map_or("", Engine::waiting)
     }
 
+    /// Takes back only the sign that waits.
+    pub fn drop_waiting(&mut self) {
+        if let Some(e) = &mut self.bijoy {
+            e.drop_waiting();
+        }
+    }
+
     pub fn choices(&self) -> &HashMap<String, String> {
         &self.choices
     }

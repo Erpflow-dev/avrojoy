@@ -4,6 +4,9 @@
     <application android:label="Avrojoy check" android:allowBackup="false" android:hasCode="true">
         <activity android:name=".Box" android:exported="true" android:theme="@android:style/Theme.DeviceDefault.Light"
             android:windowSoftInputMode="stateAlwaysVisible|adjustResize" />
+        <activity android:name=".Box$Turns" android:exported="true" android:theme="@android:style/Theme.DeviceDefault.Light"
+            android:windowSoftInputMode="stateAlwaysVisible|adjustResize"
+            android:configChanges="orientation|screenSize|smallestScreenSize|screenLayout|keyboardHidden" />
     </application>
     <instrumentation android:name=".Check" android:targetPackage="avrojoy.check" android:label="Avrojoy check" />
 </manifest>

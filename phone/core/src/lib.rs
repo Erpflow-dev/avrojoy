@@ -3,7 +3,7 @@
 #[cfg(target_os = "android")]
 mod android;
 
-use avrojoy_text::bijoy::{Action, builtin_layouts};
+use avrojoy_text::bijoy::{Action, builtin_layouts, last_letter};
 use avrojoy_text::layout::key_code;
 use avrojoy_text::suggest;
 use avrojoy_text::typing::{Config, Mode, Mods, Typing, mode_name};
@@ -11,6 +11,8 @@ use avrojoy_text::typing::{Config, Mode, Mods, Typing, mode_name};
 /// Added to a key number when Shift is on. The numbers are those of Windows, as in the typing rules.
 pub const SHIFT: u32 = 0x100;
 const BACK: u32 = 0x08;
+/// So many characters before the cursor does Keyboard.java ask for.
+const BEFORE: usize = 40;
 
 /// What the keyboard has to do in the text box, in this order.
 #[derive(Debug)]
@@ -54,7 +56,8 @@ impl Board {
     fn older<'a>(&self, before: &'a str) -> Option<&'a str> {
         let word: String = self.word.iter().collect();
         // Of a long word the app hands over only the end.
-        before.strip_suffix(word.as_str()).or_else(|| (!before.is_empty() && word.ends_with(before)).then_some(""))
+        let cut = before.encode_utf16().count() >= BEFORE;
+        before.strip_suffix(word.as_str()).or_else(|| (cut && word.ends_with(before)).then_some(""))
     }
 
     /// Before each key: what stands there now? If it is not what we typed, that word is over, so nothing
@@ -72,12 +75,12 @@ impl Board {
     pub fn key(&mut self, key: u32, before: Option<&str>) -> Reply {
         let (fresh, mut older) = self.look(before);
         if key == BACK && !self.typing.waiting().is_empty() {
-            self.typing.forget(); // the sign is not in the text yet, so only the sign goes
+            self.typing.drop_waiting(); // the sign is not in the text yet, so only the sign goes
             return self.reply(fresh, 0, false, true);
         }
         let mut out = Vec::new();
         let mut used = self.typing.press(key & !SHIFT, Mods { shift: key & SHIFT != 0, ..Mods::default() }, &mut out);
-        let (mut at, mut delete) = (self.word.len(), 0);
+        let (mut at, mut delete, mut step) = (self.word.len(), 0, 0);
         for a in out {
             match a {
                 Action::Text(t) => {
@@ -90,14 +93,19 @@ impl Board {
                     at -= 1;
                     self.word.remove(at);
                 }
-                Action::Left if at > 0 => at -= 1,
+                // As in a text box, one step goes over a whole letter with its signs.
                 Action::Left => {
-                    if let Some(c) = older.pop() {
+                    let all: Vec<char> = older.chars().chain(self.word[..at].iter().copied()).collect();
+                    step = all.len() - last_letter(&all).unwrap_or(all.len().saturating_sub(1));
+                    while at < step {
+                        let Some(c) = older.pop() else { break };
                         self.word.insert(0, c);
                         delete += c.len_utf16();
+                        at += 1;
                     }
+                    at -= step;
                 }
-                Action::Right => at = (at + 1).min(self.word.len()),
+                Action::Right => at = (at + step).min(self.word.len()),
                 _ => {}
             }
         }
@@ -383,6 +391,15 @@ mod tests {
         assert_eq!((r.fresh, r.word.as_str(), r.delete), (true, "র", 0));
     }
 
+    /// বা|বা: what stands before the cursor is also the end of the word, but the cursor is elsewhere.
+    #[test]
+    fn cursor_inside_a_word_that_repeats() {
+        let mut p = Phone::new("Avro Phonetic");
+        p.keys("baba");
+        let r = p.board.key(code('r'), Some("বা"));
+        assert_eq!((r.fresh, r.word.as_str(), r.delete), (true, "র", 0));
+    }
+
     /// The word is longer than what the app hands over, so only its end can be compared.
     #[test]
     fn a_word_longer_than_the_answer() {
@@ -481,6 +498,41 @@ mod tests {
         let mut p = Phone::new("Bijoy Unicode");
         p.answers = false;
         assert_eq!(p.keys("A").delete, 0, "nothing is known, so nothing is erased");
+    }
+
+    /// Typed letters are not known any more after a Backspace, and older ones never were. `<` is Backspace.
+    #[test]
+    fn bijoy_reph_goes_before_the_whole_letter() {
+        if !Config::default().bijoy {
+            return;
+        }
+        for (older, keys, want) in [
+            ("", "jcms<A", "কর্মে"),
+            ("", "jmDs<A", "কর্মী"),
+            ("", "jgNs<A", "র্ক্ষ"),
+            ("কমে", "A", "কর্মে"),
+            ("আমি কক্ষে", "A", "আমি কর্ক্ষে"),
+            ("ক ", "A", "কর্ "),
+        ] {
+            let mut p = Phone::new("Bijoy Unicode");
+            p.done = older.into();
+            for c in keys.chars() {
+                p.key(if c == '<' { BACK } else { code(c) });
+            }
+            assert_eq!(p.text(), want, "{older} {keys}");
+        }
+    }
+
+    #[test]
+    fn backspace_on_a_waiting_sign_keeps_the_key_before_it() {
+        if !Config::default().bijoy {
+            return;
+        }
+        let mut p = Phone::new("Bijoy Unicode");
+        p.keys("Fd");
+        p.key(BACK);
+        p.keys("f");
+        assert_eq!(p.text(), "আ");
     }
 
     #[test]

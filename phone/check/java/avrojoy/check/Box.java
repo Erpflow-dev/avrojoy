@@ -12,7 +12,11 @@ import android.widget.EditText;
 import android.widget.FrameLayout;
 
 /** A screen with one text box, made as the check wants it. */
-public final class Box extends Activity {
+public class Box extends Activity {
+    /** An app that turns its own page, as browsers and games do. */
+    public static final class Turns extends Box {}
+
+
     static volatile Box now;
     /** The Enter action that the box got last. */
     static volatile int action;

@@ -45,8 +45,8 @@ public final class Keyboard extends InputMethodService implements Keys.Listener 
     private boolean plain;
     /** The app asks to remember nothing that is typed here. */
     private boolean secret;
-    /** The space before the cursor came with a tapped word. */
-    private boolean spaced;
+    /** The word that was just tapped. A space came with it. Null: something else was typed since. */
+    private String tapped;
 
     @Override
     public void onCreate() {
@@ -57,15 +57,17 @@ public final class Keyboard extends InputMethodService implements Keys.Listener 
 
     /** Starts the typing rules, again after a change in the settings. */
     private void load() {
-        boolean avro = saved.getBoolean("avro", true), bijoy = saved.getBoolean("bijoy", true);
-        String choices = saved.getString("choices", "");
-        String now = avro + " " + bijoy + " " + choices;
-        if (now.equals(started)) return;
-        started = now;
-        modes = Core.start(avro, bijoy, choices).split("\n");
+        if (settings().equals(started)) return;
+        started = settings();
+        modes = Core.start(saved.getBoolean("avro", true), saved.getBoolean("bijoy", true), saved.getString("choices", "")).split("\n");
         int last = Arrays.asList(modes).indexOf(saved.getString("mode", ""));
         mode = last < 0 ? 1 : last;
         ready = -1;
+    }
+
+    /** What the typing rules are started with. */
+    private String settings() {
+        return saved.getBoolean("avro", true) + " " + saved.getBoolean("bijoy", true) + " " + saved.getString("choices", "");
     }
 
     private Keys.Look look() {
@@ -82,6 +84,7 @@ public final class Keyboard extends InputMethodService implements Keys.Listener 
     @SuppressWarnings("deprecation") // Android 15 and later no longer need the colour
     public View onCreateInputView() {
         look = look();
+        same = false; // the new keys are still empty
         if (Build.VERSION.SDK_INT >= 30) { // before, Android's own buttons are white on black
             Window window = getWindow().getWindow();
             window.setNavigationBarColor(look.back());
@@ -99,20 +102,26 @@ public final class Keyboard extends InputMethodService implements Keys.Listener 
     @Override
     public void onStartInput(EditorInfo box, boolean again) {
         super.onStartInput(box, again);
-        // Web pages whose script writes the text again do this after each letter. The word goes on.
-        same = again && !word.isEmpty() && box.inputType == type && box.imeOptions == options;
+        InputConnection now = getCurrentInputConnection();
+        CharSequence before = !again || word.isEmpty() || now == null ? null : now.getTextBeforeCursor(word.length(), 0);
+        // Web pages whose script writes the text again do this after each letter. The word goes on,
+        // but not when the app has emptied the box, or after a change in the settings.
+        same = again && !word.isEmpty() && box.inputType == type && box.imeOptions == options && settings().equals(started)
+                && (before == null || word.contentEquals(before));
         type = box.inputType;
         options = box.imeOptions;
         dropped = same;
         if (same) return;
+        if (again && now != null) now.finishComposingText();
         Core.end();
         word = "";
-        spaced = false;
+        tapped = null;
     }
 
     @Override
     public void onStartInputView(EditorInfo box, boolean again) {
         super.onStartInputView(box, again);
+        if (!look().equals(look)) setInputView(onCreateInputView());
         if (same) return;
         int kind = box.inputType & InputType.TYPE_MASK_CLASS, variation = box.inputType & InputType.TYPE_MASK_VARIATION;
         boolean number = kind == InputType.TYPE_CLASS_NUMBER || kind == InputType.TYPE_CLASS_PHONE || kind == InputType.TYPE_CLASS_DATETIME;
@@ -120,7 +129,6 @@ public final class Keyboard extends InputMethodService implements Keys.Listener 
                 || variation == InputType.TYPE_TEXT_VARIATION_VISIBLE_PASSWORD || variation == InputType.TYPE_TEXT_VARIATION_WEB_PASSWORD);
         secret = (box.imeOptions & EditorInfo.IME_FLAG_NO_PERSONALIZED_LEARNING) != 0;
         load();
-        if (!look().equals(look)) setInputView(onCreateInputView());
         show(number ? Pages.NUMBERS : Pages.LETTERS);
     }
 
@@ -156,7 +164,7 @@ public final class Keyboard extends InputMethodService implements Keys.Listener 
     public void key(int[] codes, String label) {
         InputConnection box = getCurrentInputConnection();
         if (box == null) return;
-        spaced = false;
+        tapped = null;
         if (ready == 0) {
             box.commitText(label, 1);
             capital();
@@ -179,8 +187,9 @@ public final class Keyboard extends InputMethodService implements Keys.Listener 
         box.beginBatchEdit();
         finish(box);
         // "word ।" after a tapped word: its space was meant for a next word, not for the end of the sentence.
-        if (spaced && "।.,?!;:".contains(text) && " ".contentEquals(or(box.getTextBeforeCursor(1, 0)))) box.deleteSurroundingText(1, 0);
-        spaced = false;
+        if (tapped != null && "।.,?!;:".contains(text) && (tapped + " ").contentEquals(or(box.getTextBeforeCursor(tapped.length() + 1, 0))))
+            box.deleteSurroundingText(1, 0);
+        tapped = null;
         box.commitText(text, 1);
         box.endBatchEdit();
         capital();
@@ -194,7 +203,7 @@ public final class Keyboard extends InputMethodService implements Keys.Listener 
     public void back() {
         InputConnection box = getCurrentInputConnection();
         if (box == null) return;
-        spaced = false;
+        tapped = null;
         Core.Reply reply = ready == 0 ? null : answer(box, before -> Core.key(BACKSPACE, before));
         // The app itself takes away a selection, or a picture sign as a whole.
         if (reply == null || !reply.used()) sendDownUpKeyEvents(KeyEvent.KEYCODE_DEL);
@@ -206,7 +215,7 @@ public final class Keyboard extends InputMethodService implements Keys.Listener 
         InputConnection box = getCurrentInputConnection();
         if (box == null) return;
         finish(box);
-        spaced = false;
+        tapped = null;
         EditorInfo info = getCurrentInputEditorInfo();
         if (info.actionLabel != null) box.performEditorAction(info.actionId);
         else if (info.inputType == InputType.TYPE_NULL) sendDownUpKeyEvents(KeyEvent.KEYCODE_ENTER);
@@ -235,7 +244,7 @@ public final class Keyboard extends InputMethodService implements Keys.Listener 
         Core.Reply reply = answer(box, before -> Core.pick(i, before));
         if (reply != null && reply.over()) {
             box.commitText(" ", 1);
-            spaced = true;
+            tapped = reply.word();
         }
         box.endBatchEdit();
         String choices = Core.choices();
@@ -244,7 +253,7 @@ public final class Keyboard extends InputMethodService implements Keys.Listener 
             started = null; // the next box starts the rules again, without this choice
         } else {
             saved.edit().putString("choices", choices).apply();
-            started = saved.getBoolean("avro", true) + " " + saved.getBoolean("bijoy", true) + " " + choices;
+            started = settings();
         }
     }
 

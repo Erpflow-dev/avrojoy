@@ -5,6 +5,7 @@ import android.accessibilityservice.AccessibilityServiceInfo;
 import android.app.Instrumentation;
 import android.app.UiAutomation;
 import android.content.Intent;
+import android.content.res.Configuration;
 import android.graphics.Bitmap;
 import android.graphics.Color;
 import android.graphics.Rect;
@@ -230,6 +231,16 @@ public final class Check extends Instrumentation {
         type("bangla");
         tap("বাংলা", "।");
         expect("বাঙলা বাঙলা বাংলা।");
+        // Not a space of the person's own, somewhere else.
+        write("আমি ভাত", 7, 7);
+        tap("Space");
+        type("bangla");
+        tap("বাংলা");
+        expect("আমি ভাত বাংলা ");
+        write("আমি ভাত বাংলা ", 4, 4);
+        SystemClock.sleep(300);
+        tap(",");
+        expect("আমি ,ভাত বাংলা ");
     }
 
     public void bijoy_sentence() {
@@ -313,11 +324,41 @@ public final class Check extends Instrumentation {
         try {
             until("the screen turns", () -> Box.now != before && keyboard() != null);
             SystemClock.sleep(1000);
+            // A busy Android 9 sometimes starts the window again without a cursor in the box. A person would tap it.
+            runOnMainSync(() -> Box.now.text.requestFocus());
+            until("the keyboard writes in the box again", () -> Box.now.typing());
             type("la");
             expect("বাংলা");
         } finally {
             ui.setRotation(UiAutomation.ROTATION_FREEZE_0);
         }
+    }
+
+    /** The app keeps its page, so Android makes only the keyboard new. */
+    public void turned_by_the_app_itself() {
+        box(AVRO, TEXT, 0, "turns");
+        type("bang");
+        expect("বাং");
+        ui.setRotation(UiAutomation.ROTATION_FREEZE_90);
+        try {
+            until("the screen turns", () -> Box.now.getResources().getConfiguration().orientation == Configuration.ORIENTATION_LANDSCAPE);
+            SystemClock.sleep(1000);
+            type("la");
+            expect("বাংলা");
+        } finally {
+            ui.setRotation(UiAutomation.ROTATION_FREEZE_0);
+        }
+    }
+
+    /** As after "Send" in a chat, with the last word not finished. */
+    public void app_empties_the_box() {
+        box(AVRO, TEXT, 0);
+        type("bangla");
+        key("বাঙলা");
+        runOnMainSync(() -> Box.now.text.setText(""));
+        until("the suggestions go", () -> find(keyboard(), "বাঙলা") == null);
+        type("ami");
+        expect("আমি");
     }
 
     public void switch_in_the_middle() {
@@ -458,6 +499,30 @@ public final class Check extends Instrumentation {
         box(AVRO, TEXT, 0);
         type("bangla");
         expect("বাংলা");
+    }
+
+    /** The keyboard is open on the page of the settings itself, with a word that is not finished. */
+    public void forget_words_in_the_middle_of_a_word() {
+        forget();
+        box(AVRO, TEXT, 0);
+        type("bangla");
+        tap("বাঙলা");
+        settings();
+        press("Try it here");
+        until("the keyboard shows", () -> keyboard() != null);
+        SystemClock.sleep(500);
+        type("ta");
+        key("তা");
+        press("Forget my chosen words");
+        press("Forget");
+        SystemClock.sleep(500);
+        tap("Space");
+        type("ta");
+        tap("তা"); // this saves the remembered words again
+        box(AVRO, TEXT, 0);
+        type("bangla");
+        expect("বাংলা");
+        forget();
     }
 
     public void light_and_dark() {
@@ -619,7 +684,7 @@ public final class Check extends Instrumentation {
 
     /** A new, empty box, and that keyboard. Mode null: whatever the keyboard makes of the box. */
     private void box(String mode, int type, int options, String kind) {
-        Intent intent = new Intent(getTargetContext(), Box.class).putExtra("type", type).putExtra("options", options).putExtra("kind", kind);
+        Intent intent = new Intent(getTargetContext(), kind.equals("turns") ? Box.Turns.class : Box.class).putExtra("type", type).putExtra("options", options).putExtra("kind", kind);
         Box.now = null;
         Box.action = -1;
         getTargetContext().startActivity(intent.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK | Intent.FLAG_ACTIVITY_CLEAR_TASK));

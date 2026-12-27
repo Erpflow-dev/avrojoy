@@ -118,6 +118,16 @@ pub fn parse_layout(xml: &str) -> Option<Layout> {
     Some(Layout { name, shortcut, keys, juks })
 }
 
+/// Where the last letter of a text begins, with its conjunct and signs. None when the text does not end with a consonant.
+pub fn last_letter(text: &[char]) -> Option<usize> {
+    let consonant = |c: char| matches!(c, 'ক'..='হ' | '\u{9dc}'..='\u{9df}' | 'ৎ');
+    let mut at = text.iter().rposition(|&c| !matches!(c, 'ঁ'..='ঃ' | '়' | 'া'..='ৌ' | 'ৗ'))?;
+    while at >= 2 && text[at - 1] == '্' && consonant(text[at - 2]) {
+        at -= 2;
+    }
+    consonant(text[at]).then_some(at)
+}
+
 pub struct Engine {
     pub layouts: Vec<Layout>,
     /// Active layout, None = English (keys pass through).
@@ -202,12 +212,17 @@ impl Engine {
 
     /// The last letter with its conjunct and signs. None when not known.
     fn last_letter(&self) -> Option<String> {
-        let consonant = |c: char| matches!(c, 'ক'..='হ' | '\u{9dc}'..='\u{9df}' | 'ৎ');
-        let mut at = self.typed.iter().rposition(|&c| !matches!(c, 'ঁ'..='ঃ' | '়' | 'া'..='ৌ' | 'ৗ'))?;
-        while at >= 2 && self.typed[at - 1] == '্' && consonant(self.typed[at - 2]) {
-            at -= 2;
-        }
-        consonant(self.typed[at]).then(|| self.typed[at..].iter().collect())
+        last_letter(&self.typed).map(|at| self.typed[at..].iter().collect())
+    }
+
+    /// Takes back the sign that waits. The keys before it still count.
+    pub fn drop_waiting(&mut self) {
+        let sign = self.waiting().chars().count();
+        self.que.truncate(self.que.len().saturating_sub(sign));
+        self.delay_key = false;
+        self.delay_timer = 0;
+        self.delay_out.clear();
+        self.last_delay_out.clear();
     }
 
     fn right(&self, n: usize) -> String {
