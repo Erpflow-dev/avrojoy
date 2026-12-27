@@ -1,7 +1,7 @@
 # Phone checks
 
-Checked on 27 December 2026 on two simulated phones: Android 9 (720 x 1280) and Android 17 (720 x 1600). **Not yet on a real
-phone.** `python tools/phone.py --check` repeats the first part: a small second app taps the real keys and reads what arrives.
+Checked on 27 December 2026 on two simulated phones: Android 9 (720 x 1280) and Android 17 (720 x 1600). **On a real phone
+only for a short time:** its owner installed it, typed English in a chat app and reported that it works. `python tools/phone.py --check` repeats the first part: a small second app taps the real keys and reads what arrives.
 
 | Check | Wanted | Result |
 |---|---|---|
@@ -26,12 +26,13 @@ phone.** `python tools/phone.py --check` repeats the first part: a small second 
 | Libraries fit phones with 16 KB memory pages | yes | yes (`zipalign -c -P 16 4`) |
 | Copy without the Bijoy layouts | Avro only, all checks pass | 47 of 47 on both |
 
-Not tried: a real phone, typing fast with two thumbs, Chrome itself (its web view was used), WhatsApp, Facebook, Samsung's and
+Not tried: Bangla on a real phone, typing fast with two thumbs, Chrome itself (its web view was used), WhatsApp, Facebook, Samsung's and
 Xiaomi's changed Android, a screen reader on Android 9.
 
 ## Known limits
 
 - Right after the phone starts, before it is unlocked for the first time, Android shows its own keyboard.
 - An app that restarts its window without a cursor gets nothing typed until the box is tapped (seen on a busy Android 9).
+- Suggestions come in Avro only, not in English or Bijoy: there the row above the keys stays empty.
 - No swipe typing, voice, emoji or clipboard. No fixed Avro layouts such as Probhat, no Bijoy Classic.
 - The app is signed with a throwaway key so far. An app signed with the lasting key cannot be installed over it.

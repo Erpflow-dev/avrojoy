@@ -33,7 +33,7 @@ their owner.
 
 ## Systems
 
-Windows 10 and 11 come first. There is a file for Windows 7 too, not yet tried there. An Android keyboard is being tested. Linux and macOS are planned.
+Windows 10 and 11 come first. There is a file for Windows 7 too, not yet tried there. There is an [Android keyboard](#on-the-phone) to build yourself, not yet as a download. Linux and macOS are planned.
 
 ## Build it yourself
 
@@ -91,7 +91,8 @@ That makes `target/setup/AvrojoySetup.exe`, and `AvrojoySetup-Windows7.exe` for 
 ### On the phone
 
 An Android keyboard with the same typing rules, for Android 9 and later. It asks for no permission, also not for the
-internet, and remembers nothing from password boxes. There is no file to download yet: it was tried on simulated phones only.
+internet, and remembers nothing from password boxes. There is no file to download yet: it was tested on two simulated phones and used for a
+short time on one real phone. It suggests words in Avro only so far.
 To build it you need Python 3, a Java of 17 or newer, Google's Android tools (build tools, platform and NDK), and:
 
 ```
