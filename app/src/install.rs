@@ -256,13 +256,13 @@ fn shortcut(program: &Path, link: &Path) -> Result<()> {
 /// Removes everything except the settings and the fonts. True: this very program is still there, because it
 /// runs. `remove_self` takes it away.
 pub fn uninstall(p: &Places) -> std::result::Result<bool, String> {
-    (p.close)(true);
     let all = |name: &str| [p.app.join(name), p.app.join(name).with_extension("old"), p.app.join(name).with_extension("new")];
     for name in WORD.into_iter().chain([WORD_BY_HAND]) {
         if all(name).iter().any(|file| gone(file).is_err()) {
             return Err("Word is using its Avrojoy buttons. Close Word, then try again.".to_string());
         }
     }
+    (p.close)(true);
     let work = || {
         tell_word(p, false)?;
         reg::remove_value(p.root, RUN, "Avrojoy")?;

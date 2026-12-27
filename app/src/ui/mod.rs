@@ -4,6 +4,7 @@ mod clipboard;
 pub mod pad;
 mod picker;
 pub mod settings;
+pub mod setup;
 
 use crate::draw::{self, Look};
 use crate::files::Theme;
@@ -20,9 +21,16 @@ fn arg(name: &str) -> Option<String> {
     std::env::args().skip_while(|a| a != name).nth(1)
 }
 
+/// Opens a window, or says why it cannot.
+pub fn run(title: &str, size: [f32; 2], app: impl eframe::App + 'static) {
+    if let Err(e) = try_run(title, size, app) {
+        win::message(&format!("Could not open the window: {e}"));
+    }
+}
+
 /// Opens a window, or brings an open one with this title to the front.
 /// `--screenshot <file>` saves a picture of it and closes it, without taking the keyboard.
-pub fn run(title: &str, size: [f32; 2], app: impl eframe::App + 'static) {
+fn try_run(title: &str, size: [f32; 2], app: impl eframe::App + 'static) -> eframe::Result {
     let shot = arg("--screenshot").map(PathBuf::from);
     let open = unsafe { FindWindowW(std::ptr::null(), win::wide(title).as_ptr()) };
     if shot.is_none() && !open.is_null() && hook::is_ours(open) {
@@ -32,7 +40,7 @@ pub fn run(title: &str, size: [f32; 2], app: impl eframe::App + 'static) {
             }
             SetForegroundWindow(open);
         }
-        return;
+        return Ok(());
     }
     // An empty icon means "none of egui's own"; `dress_window` sets ours.
     let mut viewport = egui::ViewportBuilder::default().with_title(title).with_inner_size(size).with_min_inner_size(size).with_icon(egui::IconData::default());
@@ -40,7 +48,7 @@ pub fn run(title: &str, size: [f32; 2], app: impl eframe::App + 'static) {
         viewport = viewport.with_active(false).with_window_level(egui::WindowLevel::AlwaysOnBottom);
     }
     let options = eframe::NativeOptions { viewport, centered: shot.is_none(), ..Default::default() };
-    let result = eframe::run_native(
+    eframe::run_native(
         title,
         options,
         Box::new(move |cc| {
@@ -50,10 +58,7 @@ pub fn run(title: &str, size: [f32; 2], app: impl eframe::App + 'static) {
             add_fonts(&cc.egui_ctx);
             Ok(Box::new(Window { app, shot, frames: 0 }))
         }),
-    );
-    if let Err(e) = result {
-        win::message(&format!("Could not open the window: {e}"));
-    }
+    )
 }
 
 /// Marks the window as ours, so the bar leaves its keys alone, and gives it the program's icon.

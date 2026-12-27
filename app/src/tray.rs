@@ -176,7 +176,7 @@ const OTHERS: [(&str, &str); 5] = [
 ];
 
 /// Another Bangla keyboard that is running, by the name people know.
-fn other_keyboard() -> Option<&'static str> {
+pub fn other_keyboard() -> Option<&'static str> {
     unsafe {
         let all = CreateToolhelp32Snapshot(TH32CS_SNAPPROCESS, 0);
         if all == INVALID_HANDLE_VALUE {

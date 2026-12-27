@@ -56,21 +56,13 @@ impl Picker {
         self.have = self.pack.families.iter().map(|f| fonts::have(&f.name)).collect();
     }
 
-    fn set(&mut self, families: &[&str], on: bool) {
-        for (tick, family) in self.ticks.iter_mut().zip(&self.pack.families) {
-            if families.contains(&family.name.as_str()) {
-                *tick = on;
-            }
-        }
+    pub fn pack(&self) -> &Pack {
+        &self.pack
     }
 
-    /// Fonts that are not in the pack are left out, and so are fonts that Windows has.
+    /// Ticks these fonts and no others. Those that Windows has are left out.
     pub fn tick(&mut self, families: &[&str]) {
-        self.set(families, true);
-    }
-
-    pub fn untick(&mut self, families: &[&str]) {
-        self.set(families, false);
+        self.ticks = self.pack.families.iter().map(|f| families.contains(&f.name.as_str())).collect();
     }
 
     fn chosen_rows(&self) -> Vec<usize> {
@@ -112,8 +104,9 @@ impl Picker {
         self.job.lock().unwrap().clone()
     }
 
-    /// The search box and the list. Fills the room it gets.
-    pub fn ui(&mut self, ui: &mut Ui) {
+    /// The search box and the list. Fills the room it gets. True when the person changed a tick.
+    pub fn ui(&mut self, ui: &mut Ui) -> bool {
+        let before = self.ticks.clone();
         ui.horizontal(|ui| {
             let label = ui.label("Search");
             ui.add(egui::TextEdit::singleline(&mut self.search).desired_width(NAME)).labelled_by(label.id);
@@ -143,6 +136,7 @@ impl Picker {
                 });
             }
         });
+        self.ticks != before
     }
 
     fn row(&mut self, ui: &mut Ui, i: usize, to_draw: &mut u32) {
@@ -187,14 +181,17 @@ impl Picker {
         Some(ctx.load_texture(&family.name, picture, TextureOptions::LINEAR))
     }
 
-    /// How many fonts are chosen, and their size.
+    /// Which fonts are chosen, and their size.
     pub fn sum(&self) -> String {
         let chosen = self.chosen();
         let bytes: f64 = chosen.iter().flat_map(|f| &f.faces).map(|f| f.size as f64).sum();
-        match chosen.len() {
-            0 => "No fonts chosen".to_string(),
-            n => format!("{n} font{}, {:.1} MB", if n == 1 { "" } else { "s" }, bytes / 1e6),
-        }
+        let names: Vec<&str> = chosen.iter().map(|f| f.name.as_str()).collect();
+        let what = match names.len() {
+            0 => return "No fonts chosen".to_string(),
+            1..=3 => names.join(", "),
+            n => format!("{n} fonts"),
+        };
+        format!("{what} ({:.1} MB)", bytes / 1e6)
     }
 
     /// The bar while fonts are being added, or what went wrong. False when there is nothing to tell.
@@ -252,8 +249,18 @@ mod tests {
         assert_eq!(names(&p), ["TestSutonnyMJ"]);
         p.search = "SUTO".into();
         assert_eq!(shown(&p), ["TestSutonnyMJ"]);
-        p.untick(&["TestSutonnyMJ"]);
+        p.tick(&[]);
         assert!(names(&p).is_empty());
+    }
+
+    #[test]
+    fn the_sum_names_a_few_fonts() {
+        let mut p = Picker::new(pack(&ALL));
+        assert_eq!(p.sum(), "No fonts chosen");
+        p.tick(&["Test Nikosh", "TestAtraiMJ"]);
+        assert_eq!(p.sum(), "Test Nikosh, TestAtraiMJ (0.0 MB)");
+        p.tick(&ALL.map(|(_, name)| name));
+        assert_eq!(p.sum(), "5 fonts (0.0 MB)");
     }
 
     #[test]

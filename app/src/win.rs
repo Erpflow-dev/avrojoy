@@ -186,6 +186,11 @@ pub fn close_all(pad: bool) -> bool {
     }
 }
 
+/// Yes or No. Yes has the keyboard at first.
+pub fn ask(text: &str) -> bool {
+    unsafe { MessageBoxW(null_mut(), wide(text).as_ptr(), wide("Avrojoy").as_ptr(), MB_YESNO | MB_ICONQUESTION | MB_SETFOREGROUND) == IDYES }
+}
+
 pub fn message(text: &str) {
     unsafe { MessageBoxW(null_mut(), wide(text).as_ptr(), wide("Avrojoy").as_ptr(), MB_ICONWARNING | MB_SETFOREGROUND) };
 }

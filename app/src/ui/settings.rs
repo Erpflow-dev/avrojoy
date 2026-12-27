@@ -3,7 +3,7 @@
 use super::picker::{Job, Picker};
 use super::{arg, bangla, dress};
 use crate::files::{self, Settings, Theme, shortcut_text};
-use crate::install::{start_with_windows, starts_with_windows};
+use crate::install::{self, start_with_windows, starts_with_windows};
 use crate::pack::Pack;
 use crate::win;
 use avrojoy_text::bijoy::{self, Shortcut};
@@ -21,6 +21,8 @@ struct Window {
     now: Settings,
     saved: Settings,
     start: bool,
+    /// The buttons in Word. None: no Word on this PC, or this copy is not installed.
+    word: Option<bool>,
     error: Option<String>,
     /// 0-4 = Avro's fixed layouts, then Bijoy.
     layout: usize,
@@ -41,6 +43,7 @@ pub fn open() {
             now: saved.clone(),
             saved,
             start: starts_with_windows(HKEY_CURRENT_USER, &own_path()),
+            word: word_buttons(),
             error: None,
             layout: number("--layout"),
             bijoy: bijoy::builtin_layouts().pop(), // the last one is Unicode
@@ -52,6 +55,12 @@ pub fn open() {
 
 fn own_path() -> PathBuf {
     std::env::current_exe().unwrap_or_default()
+}
+
+fn word_buttons() -> Option<bool> {
+    let places = install::places();
+    let ours = own_path().parent() == Some(&places.app) && install::word_is_here();
+    ours.then(|| install::found(&places).1.word)
 }
 
 /// Why this shortcut cannot be used.
@@ -99,7 +108,7 @@ fn title(ui: &mut Ui, text: &str) {
     ui.add_space(6.0);
 }
 
-fn tick(ui: &mut Ui, on: &mut bool, text: &str, more: &str) -> bool {
+pub fn tick(ui: &mut Ui, on: &mut bool, text: &str, more: &str) -> bool {
     let changed = ui.checkbox(on, text).changed();
     if !more.is_empty() {
         ui.add_space(-8.0);
@@ -108,7 +117,7 @@ fn tick(ui: &mut Ui, on: &mut bool, text: &str, more: &str) -> bool {
     changed
 }
 
-fn part(ui: &mut Ui, text: &str) {
+pub fn part(ui: &mut Ui, text: &str) {
     ui.add_space(12.0);
     ui.label(RichText::new(text).size(17.0));
 }
@@ -163,6 +172,12 @@ impl Window {
         if tick(ui, &mut self.start, "Start with Windows", "") {
             self.error = start_with_windows(HKEY_CURRENT_USER, &own_path(), self.start).err().map(|e| e.to_string());
             self.start = starts_with_windows(HKEY_CURRENT_USER, &own_path());
+        }
+        if let Some(word) = &mut self.word
+            && tick(ui, word, "Buttons in Microsoft Word", "If Word is open, close it and start it again to see the change.")
+        {
+            self.error = install::word_buttons(&install::places(), *word).err();
+            self.word = word_buttons();
         }
         part(ui, "Colours");
         for (theme, name) in [(Theme::Auto, "Same as Windows"), (Theme::Light, "Light"), (Theme::Dark, "Dark")] {
