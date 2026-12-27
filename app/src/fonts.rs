@@ -88,7 +88,8 @@ pub fn remove_all() -> Vec<PathBuf> {
     left
 }
 
-/// Can Windows use a font with this name, whoever added it?
+/// Can Windows use a font with this name, whoever added it? A font that was removed, but is still in the list, does
+/// not count.
 pub fn have(family: &str) -> bool {
     unsafe extern "system" fn found(_: *const LOGFONTW, _: *const TEXTMETRICW, _: u32, out: LPARAM) -> i32 {
         unsafe { *(out as *mut bool) = true };
@@ -104,9 +105,51 @@ pub fn have(family: &str) -> bool {
         if !family.is_empty() {
             EnumFontFamiliesExW(dc, &font, Some(found), &raw mut out as LPARAM, 0);
         }
+        if out {
+            let font = CreateFontIndirectW(&font);
+            let old = SelectObject(dc, font);
+            // Some fonts of Windows have a path in another form, such as \SYSTEMROOT\FONTS\VGASYS.FON.
+            out = file_of(dc).is_none_or(|file| !file.is_absolute() || file.exists());
+            SelectObject(dc, old);
+            DeleteObject(font);
+        }
         DeleteDC(dc);
     }
     out
+}
+
+/// The file of the font that is chosen in `dc`. None when Windows cannot tell: before Windows 8.
+fn file_of(dc: HDC) -> Option<PathBuf> {
+    #[repr(C)]
+    #[derive(Default)]
+    struct Chosen {
+        size: u32,
+        flags: u32,
+        number: u32,
+        font: u32,
+        files: u32,
+        face: u16,
+        slanted: u16,
+    }
+    #[repr(C)]
+    struct FileInfo {
+        written: u64,
+        size: u64,
+        path: [u16; 1024],
+    }
+    unsafe {
+        let choice = win::function("gdi32.dll", c"GetFontRealizationInfo")?;
+        let file = win::function("gdi32.dll", c"GetFontFileInfo")?;
+        let choice: unsafe extern "system" fn(HDC, *mut Chosen) -> i32 = std::mem::transmute(choice);
+        let file: unsafe extern "system" fn(u32, u32, *mut FileInfo, usize, *mut usize) -> i32 = std::mem::transmute(file);
+        let mut chosen = Chosen { size: size_of::<Chosen>() as u32, ..Default::default() };
+        let mut info = FileInfo { written: 0, size: 0, path: [0; 1024] };
+        if choice(dc, &mut chosen) == 0 || file(chosen.font, 0, &mut info, size_of::<FileInfo>(), &mut 0) == 0 {
+            return None;
+        }
+        let end = info.path.iter().position(|&c| c == 0)?;
+        (end > 0).then(|| String::from_utf16_lossy(&info.path[..end]).into())
+    }
 }
 
 /// The name of our registry value for one of our files.
@@ -315,6 +358,7 @@ mod tests {
     #[test]
     fn knows_the_fonts_of_windows() {
         assert!(have("Segoe UI") && have("segoe ui") && !have("No such font") && !have(""));
+        assert!(have("System"), "its file has a path of another form");
     }
 
     #[test]
@@ -347,6 +391,24 @@ mod tests {
         assert!(remove_added(&place).is_empty());
         assert_eq!(std::fs::read(&theirs).unwrap(), b"theirs");
         assert_eq!(t.values(), [("MuktiNarrow (TrueType)".to_string(), "muktinarrow.ttf".to_string())]);
+    }
+
+    /// Windows can keep a removed font in its list for some minutes, when a program still draws with it. Loading it twice
+    /// has the same effect.
+    #[test]
+    #[ignore = "adds a font to Windows for a moment"]
+    fn a_font_without_its_file_is_not_there() {
+        let (t, mukti) = (Test::new("ghost"), font("muktinarrow.ttf"));
+        let (place, pack) = (t.place(), t.pack(&[("unicode", "MuktiNarrow", "muktinarrow.ttf", &mukti)]));
+        let path = wide(&place.dir.join("Avrojoy-muktinarrow.ttf").display().to_string());
+        add(&place, &pack, &pack.families[0]).unwrap();
+        assert_eq!(unsafe { AddFontResourceW(path.as_ptr()) }, 1);
+        assert!(remove_added(&place).is_empty());
+        let gone = !have("MuktiNarrow");
+        add(&place, &pack, &pack.families[0]).unwrap();
+        let back = have("MuktiNarrow");
+        unsafe { RemoveFontResourceW(path.as_ptr()) };
+        assert_eq!((gone, back), (true, true));
     }
 
     #[test]
