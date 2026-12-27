@@ -122,7 +122,7 @@ fn copy(setup: &Path, program: u64, choice: Choice) -> Outcome {
 
 /// Removes Avrojoy. Returns the exit code.
 pub fn uninstall(quiet: bool) -> i32 {
-    if !quiet && !win::ask("Remove Avrojoy from this PC? Your settings are kept.") {
+    if !quiet && !win::ask("Uninstall Avrojoy from this PC? Your settings are kept.") {
         return 1;
     }
     let places = install::places();
@@ -137,7 +137,7 @@ pub fn uninstall(quiet: bool) -> i32 {
             return 1;
         }
     };
-    let mut text = "Avrojoy is removed.".to_string();
+    let mut text = "Avrojoy is uninstalled.".to_string();
     if !keep {
         let left = fonts::remove_all();
         if !left.is_empty() {
@@ -293,7 +293,7 @@ impl Window {
         if self.choice.word {
             ui.label("In Word, look for the Avrojoy tab. If Word is open, close it and start it again.");
         }
-        ui.label("You can remove Avrojoy in Windows, under Installed apps.");
+        ui.label("You can uninstall Avrojoy in its Settings, or in Windows under Installed apps.");
     }
 
     /// The row at the bottom. The main button is the last one, on the right.
