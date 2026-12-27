@@ -135,6 +135,10 @@ def check(phone, apk, checks, names):
     shell("shell", "ime", "reset")
     shell("shell", "ime", "enable", keyboard)
     shell("shell", "ime", "set", keyboard)
+    # For some minutes after it starts, a phone takes longer to open its first web page than the checks wait.
+    for _ in range(20):
+        if ", 0 failed" in shell("shell", "am", "instrument", "-w", "-e", "only", "box_in_a_web_page", "avrojoy.check/.Check"):
+            break
     only = ["-e", "only", ",".join(names)] if names else []
     result = shell("shell", "am", "instrument", "-w", *only, "avrojoy.check/.Check")
     android = shell("shell", "getprop", "ro.build.version.release").strip()

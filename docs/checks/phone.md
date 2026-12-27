@@ -30,7 +30,7 @@ only for a short time:** its owner installed it, typed English in a chat app and
 | Permissions | none, also not for the internet | none |
 | Name or path of the builder in the file | none | none |
 | Libraries fit phones with 16 KB memory pages | yes | yes (`zipalign -c -P 16 4`) |
-| Copy without the Bijoy layouts | Avro only, all checks pass | 52 of 52 on Android 9; on Android 17 51 of 52 (the window above), and that one passed when repeated |
+| Copy without the Bijoy layouts | Avro only, all checks pass | 52 of 52 on both, for the app on GitHub. Before that, three web page checks failed: a phone that has just been started takes longer than the checks wait to open its first web page. Now they start after that page |
 
 Not tried: Bangla on a real phone, typing fast with two thumbs, Chrome itself (its web view was used), WhatsApp, Facebook, Samsung's and
 Xiaomi's changed Android, a screen reader on Android 9.
