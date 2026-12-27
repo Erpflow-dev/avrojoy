@@ -288,7 +288,10 @@ impl Window {
             Page::Failed(_) => ("Close", "Try again".to_string()),
             Page::Copying(_) | Page::Installed(_) => ("Close", "Open Avrojoy".to_string()),
         };
-        let go_back = ui.add_enabled(!busy, Button::new(back)).clicked() || escape;
+        let back = ui.add_enabled(!busy, Button::new(back));
+        let go_back = back.clicked() || escape;
+        // On the page with the fonts, Enter in the search box must not install anything.
+        let enter = matches!(self.page, Page::Keyboards) && enter(ui, &back);
         if matches!(self.page, Page::Fonts) {
             ui.label(RichText::new(self.picker.sum()).small().weak());
         }
@@ -301,7 +304,7 @@ impl Window {
             main.inner.request_focus();
             self.fresh = false;
         }
-        let forward = main.inner.clicked();
+        let forward = main.inner.clicked() || enter;
         match &self.page {
             Page::Keyboards if go_back => close(ui),
             Page::Keyboards if forward => {
@@ -328,10 +331,41 @@ impl Window {
     }
 }
 
+/// Enter means the main button, also while a tick has the keyboard. Not while the other button has it.
+fn enter(ui: &Ui, back: &egui::Response) -> bool {
+    // Taken away, so that the tick does not change as well.
+    !back.has_focus() && ui.input_mut(|i| i.consume_key(egui::Modifiers::NONE, Key::Enter))
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
     use crate::pack::tests::pack;
+
+    /// Presses Enter while the back button or the tick has the keyboard. Returns: go on, go back, the tick.
+    fn press_enter(on_back: bool) -> (bool, bool, bool) {
+        let (ctx, mut tick, mut out) = (egui::Context::default(), false, (false, false));
+        for frame in 0..3 {
+            let key = egui::Event::Key { key: Key::Enter, physical_key: None, pressed: true, repeat: false, modifiers: Default::default() };
+            let input = egui::RawInput { events: if frame == 2 { vec![key] } else { Vec::new() }, ..Default::default() };
+            let mut done = ctx.run_ui(input, |ui| {
+                let back = ui.button("Cancel");
+                out = (enter(ui, &back), back.clicked());
+                let part = ui.checkbox(&mut tick, "Start with Windows");
+                if frame == 0 {
+                    if on_back { back.request_focus() } else { part.request_focus() }
+                }
+            });
+            done.textures_delta.clear(); // nothing is painted here
+        }
+        (out.0, out.1, tick)
+    }
+
+    #[test]
+    fn enter_goes_on() {
+        assert_eq!(press_enter(false), (true, false, false), "the tick stays as it was");
+        assert_eq!(press_enter(true), (false, true, false));
+    }
 
     #[test]
     fn fonts_ticked_at_first() {

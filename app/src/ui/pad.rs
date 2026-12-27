@@ -1,6 +1,6 @@
 //! The writing pad: English letters above, Bangla below, for programs that Avrojoy cannot type in.
 
-use super::{arg, bangla, clipboard, dress};
+use super::{arg, bangla, clipboard, dress, ring};
 use crate::files::{self, Settings};
 use avrojoy_text::phonetic::convert_text;
 use eframe::egui::{self, RichText, TextEdit, Ui, vec2};
@@ -36,6 +36,7 @@ impl eframe::App for Pad {
             box_of(ui, "above", half, |ui, size| {
                 let edit = TextEdit::multiline(&mut self.english).hint_text("ami banglay gan gai").font(egui::FontId::proportional(17.0));
                 let edit = ui.add_sized(size, edit);
+                ring(ui, &edit);
                 if edit.changed() {
                     self.bangla = convert_text(&self.english, self.settings.typing.autocorrect);
                 }
@@ -45,7 +46,8 @@ impl eframe::App for Pad {
             });
             ui.label("Bangla");
             box_of(ui, "below", half, |ui, size| {
-                ui.add_sized(size, TextEdit::multiline(&mut self.bangla.as_str()).font(bangla(21.0)));
+                let edit = ui.add_sized(size, TextEdit::multiline(&mut self.bangla.as_str()).font(bangla(21.0)));
+                ring(ui, &edit);
             });
         });
     }

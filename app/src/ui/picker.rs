@@ -103,7 +103,8 @@ impl Picker {
         let before = self.ticks.clone();
         ui.horizontal(|ui| {
             let label = ui.label("Search");
-            ui.add(egui::TextEdit::singleline(&mut self.search).desired_width(NAME)).labelled_by(label.id);
+            let text_box = ui.add(egui::TextEdit::singleline(&mut self.search).desired_width(NAME)).labelled_by(label.id);
+            super::ring(ui, &text_box);
         });
         // None is a heading.
         let mut rows = Vec::new();

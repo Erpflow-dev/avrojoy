@@ -97,6 +97,13 @@ pub fn bangla(size: f32) -> FontId {
     FontId::new(size, bangla_family())
 }
 
+/// The frame of the text box that has the keyboard. Its own frame would be in the colour of marked text: white.
+fn ring(ui: &egui::Ui, text_box: &egui::Response) {
+    if text_box.has_focus() {
+        ui.painter().rect_stroke(text_box.rect, 4.0, ui.visuals().widgets.active.bg_stroke, egui::StrokeKind::Inside);
+    }
+}
+
 /// The same colours as the bar.
 pub fn dress(ctx: &egui::Context, theme: Theme) {
     let look = draw::look(theme);
