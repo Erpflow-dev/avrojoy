@@ -4,6 +4,7 @@
 <p align="center">
 <a href="https://github.com/Erpflow-dev/avrojoy/releases/download/v0.3.1/AvrojoySetup.exe"><img src="assets/download.svg" height="64" alt="Download for Windows 10 and 11"></a>
 <a href="https://github.com/Erpflow-dev/avrojoy/releases/download/v0.3.1/AvrojoySetup-Windows7.exe"><img src="assets/download-windows7.svg" height="64" alt="Download for Windows 7, 8 or a 32-bit Windows"></a>
+<a href="https://github.com/Erpflow-dev/avrojoy/releases/download/v0.3.1/Avrojoy.apk"><img src="assets/download-android.svg" height="64" alt="Download for Android 9 or later"></a>
 </p>
 
 **Status: test version, 0.3.1.** It was tested on one Windows 11 PC so far. If something goes wrong, please
@@ -13,10 +14,11 @@
 
 With the buttons above, or here. All versions are on the [releases page](https://github.com/Erpflow-dev/avrojoy/releases).
 
-| Your Windows | File |
+| Your device | File |
 |---|---|
 | Windows 10 or 11 | [AvrojoySetup.exe](https://github.com/Erpflow-dev/avrojoy/releases/download/v0.3.1/AvrojoySetup.exe) |
 | Windows 7, 8, or a 32-bit Windows | [AvrojoySetup-Windows7.exe](https://github.com/Erpflow-dev/avrojoy/releases/download/v0.3.1/AvrojoySetup-Windows7.exe). Nobody has tried it on a real Windows 7 yet |
+| An Android phone, Android 9 or later | [Avrojoy.apk](https://github.com/Erpflow-dev/avrojoy/releases/download/v0.3.1/Avrojoy.apk). [How to install it](#on-the-phone) |
 
 Or install from the command line, on Windows 10 or 11: press the Windows key, type `cmd`, press Enter, paste this line and
 press Enter. It downloads Setup and starts it.
@@ -40,7 +42,7 @@ their owner.
 
 ## Systems
 
-Windows 10 and 11 come first. There is a file for Windows 7 too, not yet tried there. There is an [Android keyboard](#on-the-phone) to build yourself, not yet as a download. Linux and macOS are planned.
+Windows 10 and 11 come first. There is a file for Windows 7 too, not yet tried there. There is an [Android keyboard](#on-the-phone) too. Linux and macOS are planned.
 
 ## Build it yourself
 
@@ -98,11 +100,19 @@ That makes `target/setup/AvrojoySetup.exe`, and `AvrojoySetup-Windows7.exe` for 
 ### On the phone
 
 An Android keyboard with the same typing rules, for Android 9 and later. It asks for no permission, also not for the
-internet, and remembers nothing from password boxes. There is no file to download yet: it was tested on two simulated phones and used for a
+internet, and remembers nothing from password boxes. It was tested on two simulated phones and used for a
 short time on one real phone. Above the keys it offers words: in English the rest of
 the word, a correction and the next word; in Avro and Bijoy the rest of the word. The text changes only when you tap one, and the
 words you tapped come first the next time you begin them.
-To build it you need Python 3, a Java of 17 or newer, Google's Android tools (build tools, platform and NDK), and:
+
+1. Open this page on the phone and get [Avrojoy.apk](https://github.com/Erpflow-dev/avrojoy/releases/download/v0.3.1/Avrojoy.apk).
+2. Open the file. Android asks whether your browser may install apps: allow it, go back, and press Install. Android may also
+   warn because the app does not come from its store.
+3. Open Avrojoy and follow its two steps: turn the keyboard on, then choose it.
+
+The key with the globe switches between English and Avro. Like the files for Windows, this one has no Bijoy keyboard.
+
+To build it yourself you need Python 3, a Java of 17 or newer, Google's Android tools (build tools, platform and NDK), and:
 
 ```
 rustup target add aarch64-linux-android armv7-linux-androideabi x86_64-linux-android

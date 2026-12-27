@@ -43,4 +43,4 @@ Xiaomi's changed Android, a screen reader on Android 9.
 - Bijoy: when a joined letter is interrupted by a space that is taken back, র্ goes in front of its second half only.
 - Words come from fixed lists. The keyboard learns the words that are tapped, not those that are typed.
 - No swipe typing, voice, emoji or clipboard. No fixed Avro layouts such as Probhat, no Bijoy Classic.
-- The app is signed with a throwaway key so far. An app signed with the lasting key cannot be installed over it.
+- The app on GitHub is signed with a lasting key. A copy you built yourself has another key: uninstall it first.
