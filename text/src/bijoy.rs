@@ -182,6 +182,11 @@ impl Engine {
         self.trim_que();
     }
 
+    /// A sign that is typed but stays back until its letter comes, or "".
+    pub fn waiting(&self) -> &str {
+        if self.delay_key && self.delay_timer == 5 { &self.delay_out } else { "" }
+    }
+
     /// Follows what was sent to the program.
     fn remember(&mut self, sent: &[Action]) {
         for a in sent {

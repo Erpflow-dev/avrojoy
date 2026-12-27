@@ -210,6 +210,18 @@ impl Typing {
         self.avro.list()
     }
 
+    /// Types suggestion `i` in place of the word, and remembers it.
+    pub fn pick(&mut self, i: usize, out: &mut Vec<Action>) {
+        let mut o = Options { autocorrect: false, suggest: true, choices: &mut self.choices, picked: false };
+        self.avro.pick(i, &mut o, out);
+        self.picked |= o.picked;
+    }
+
+    /// The Bijoy sign that waits for its letter, or "".
+    pub fn waiting(&self) -> &str {
+        self.bijoy.as_ref().map_or("", Engine::waiting)
+    }
+
     pub fn choices(&self) -> &HashMap<String, String> {
         &self.choices
     }
@@ -378,6 +390,49 @@ mod tests {
             }
         }
         text.into_iter().collect()
+    }
+
+    /// On a phone a suggestion is tapped, not reached with Up and Down.
+    #[test]
+    fn a_suggestion_can_be_tapped() {
+        suggest::preload();
+        let mut t = started(Mode::Avro(0));
+        let mut text: Vec<char> = screen(&mut t, "bangla").chars().collect();
+        assert_eq!(t.list().0, ["বাংলা", "বাঙলা"]);
+        let mut out = Vec::new();
+        t.pick(1, &mut out);
+        for a in &out {
+            match a {
+                Action::Text(s) => text.extend(s.chars()),
+                Action::Backspace => drop(text.pop()),
+                other => panic!("{other:?}"),
+            }
+        }
+        assert_eq!(text.iter().collect::<String>(), "বাঙলা");
+        assert_eq!((t.list().1, t.choices()["bangla"].as_str()), (1, "বাঙলা"));
+        assert!(t.take_picked());
+
+        out.clear();
+        t.pick(1, &mut out);
+        t.pick(9, &mut out);
+        assert_eq!((out, t.take_picked()), (vec![], false), "nothing new to remember");
+        t.forget();
+        let mut out = Vec::new();
+        t.pick(0, &mut out);
+        assert_eq!(out, [], "no word, no suggestion");
+    }
+
+    #[cfg(bijoy)]
+    #[test]
+    fn a_bijoy_sign_waits_for_its_letter() {
+        let mut t = started(Mode::Bijoy(1));
+        for (key, want, waiting) in [("d", "", "ি"), ("k", "তি", ""), ("c", "", "ে")] {
+            assert_eq!((screen(&mut t, key).as_str(), t.waiting()), (want, waiting), "{key}");
+        }
+        t.forget();
+        assert_eq!(t.waiting(), "");
+        t.set_mode(Mode::Avro(0));
+        assert_eq!(t.waiting(), "");
     }
 
     /// Arrows, Home, End, Page Up, Page Down, Delete, Tab, Enter, Esc.

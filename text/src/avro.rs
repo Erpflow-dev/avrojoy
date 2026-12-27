@@ -163,20 +163,27 @@ impl Avro {
         self.show(out);
     }
 
+    /// Types suggestion `i` in place of the word. Avro remembers it right away (0x60fbc0).
+    pub fn pick(&mut self, i: usize, o: &mut Options, out: &mut Vec<Action>) {
+        if i >= self.list.len() || self.english.is_empty() {
+            return;
+        }
+        self.sel = i;
+        self.show(out);
+        let pick = &self.list[i];
+        if o.choices.get(&self.english) != Some(pick) {
+            o.choices.insert(self.english.clone(), pick.clone());
+            o.picked = true;
+        }
+    }
+
     /// Avro Phonetic. True when the key is used up and must not reach the program.
     pub fn phonetic_key(&mut self, vk: u32, shift: bool, caps: bool, o: &mut Options, out: &mut Vec<Action>) -> bool {
         let listed = self.list.len() > 1 && !self.english.is_empty();
         if listed && matches!(vk, UP | DOWN | TAB) {
             // Up/Down (and Tab) move through the suggestions (0x60f674, 0x60da24).
             let n = self.list.len();
-            self.sel = if vk == UP { (self.sel + n - 1) % n } else { (self.sel + 1) % n };
-            self.show(out);
-            // Avro remembers the pick right away (0x60fbc0).
-            let pick = &self.list[self.sel];
-            if o.choices.get(&self.english) != Some(pick) {
-                o.choices.insert(self.english.clone(), pick.clone());
-                o.picked = true;
-            }
+            self.pick(if vk == UP { (self.sel + n - 1) % n } else { (self.sel + 1) % n }, o, out);
             return true;
         }
         if vk == ESC {

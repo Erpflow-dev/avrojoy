@@ -153,7 +153,7 @@ pub fn changed() {
 
 pub fn save_files() {
     let (state, choices) = with(|a| {
-        let choices = a.typing.take_picked().then(|| files::format_choices(a.typing.choices()));
+        let choices = a.typing.take_picked().then(|| suggest::format_choices(a.typing.choices()));
         (files::format_state(&a.state), choices)
     });
     files::save("state.txt", state);
@@ -252,7 +252,7 @@ pub fn run() {
     }
     let settings = files::parse_settings(&files::read("settings.txt"));
     let state = files::parse_state(&files::read("state.txt"));
-    let choices = files::parse_choices(&files::read("choices.txt"));
+    let choices = suggest::parse_choices(&files::read("choices.txt"));
     let typing = Typing::new(settings.typing.clone(), state.last, state.last_avro, choices);
     APP.set(Some(App { typing, settings, state, drawn: None }));
 

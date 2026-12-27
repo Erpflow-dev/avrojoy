@@ -134,6 +134,18 @@ pub fn all_words() -> impl Iterator<Item = &'static str> {
     dict().index.iter().map(|(_, word)| *word)
 }
 
+/// English, tab, Bangla on each line, as in the Avro app.
+pub fn parse_choices(text: &str) -> HashMap<String, String> {
+    let pairs = text.lines().filter_map(|l| l.split_once('\t')).filter(|(a, b)| !a.is_empty() && !b.is_empty());
+    pairs.map(|(a, b)| (a.into(), b.into())).collect()
+}
+
+pub fn format_choices(c: &HashMap<String, String>) -> String {
+    let mut lines: Vec<String> = c.iter().map(|(a, b)| format!("{a}\t{b}\n")).collect();
+    lines.sort_unstable();
+    lines.concat()
+}
+
 /// Warm up the dictionary off the typing thread.
 pub fn preload() {
     dict();
@@ -147,6 +159,13 @@ pub fn loaded() -> bool {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn choices_as_text() {
+        let c: HashMap<String, String> = [("sikkha", "শিক্ষা"), ("ami", "আমি")].map(|(a, b)| (a.into(), b.into())).into();
+        assert_eq!(parse_choices(&format_choices(&c)), c);
+        assert_eq!(parse_choices("no tab\na\tb\n\t\n"), HashMap::from([("a".into(), "b".into())]));
+    }
 
     #[test]
     fn finds_words() {

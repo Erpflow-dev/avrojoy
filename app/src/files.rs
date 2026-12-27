@@ -3,7 +3,6 @@
 
 use avrojoy_text::bijoy::Shortcut;
 use avrojoy_text::typing::{Config, Mode};
-use std::collections::HashMap;
 use std::io::Write;
 use std::path::{Path, PathBuf};
 use std::sync::Mutex;
@@ -138,18 +137,6 @@ pub fn format_state(s: &State) -> String {
         Mode::English => "avro 0".into(),
     };
     format!("{at}shown={}\ntold={}\nlast={last}\nlast_avro={}\n", s.shown as u8, s.told as u8, s.last_avro)
-}
-
-/// English, tab, Bangla on each line, as in the Avro app.
-pub fn parse_choices(text: &str) -> HashMap<String, String> {
-    let pairs = text.lines().filter_map(|l| l.split_once('\t')).filter(|(a, b)| !a.is_empty() && !b.is_empty());
-    pairs.map(|(a, b)| (a.into(), b.into())).collect()
-}
-
-pub fn format_choices(c: &HashMap<String, String>) -> String {
-    let mut lines: Vec<String> = c.iter().map(|(a, b)| format!("{a}\t{b}\n")).collect();
-    lines.sort_unstable();
-    lines.concat()
 }
 
 /// "Ctrl+Alt+B", "F12". None for a key that would block normal typing.
@@ -300,9 +287,6 @@ mod tests {
         let st = State { at: Some((-250, 7)), shown: false, told: true, last: bijoy, last_avro: 3 };
         assert_eq!(parse_state(&format_state(&st)), st);
         assert_eq!(parse_state(&format_state(&State::default())), State::default());
-
-        let c: HashMap<String, String> = [("sikkha", "শিক্ষা"), ("ami", "আমি")].map(|(a, b)| (a.into(), b.into())).into();
-        assert_eq!(parse_choices(&format_choices(&c)), c);
     }
 
     #[test]
@@ -333,7 +317,6 @@ mod tests {
         for bad in ["", "last=avro 99", "last_avro=99", "last=bijoy 9", "at=5", "at=a,b", "shown="] {
             assert_eq!(parse_state(bad), State::default(), "{bad:?}");
         }
-        assert_eq!(parse_choices("no tab\na\tb\n\t\n"), HashMap::from([("a".into(), "b".into())]));
     }
 
     #[test]
@@ -346,7 +329,7 @@ mod tests {
         assert_eq!(std::fs::read_dir(&dir).unwrap().count(), 1, "no temporary file left");
         // A broken letter loses that letter, not the whole list of picks.
         std::fs::write(dir.join("x.txt"), b"a\tb\nc\xff\td\n").unwrap();
-        assert_eq!(parse_choices(&read_in(&dir, "x.txt"))["a"], "b");
+        assert_eq!(avrojoy_text::suggest::parse_choices(&read_in(&dir, "x.txt"))["a"], "b");
         std::fs::remove_dir_all(&dir).unwrap();
     }
 }
