@@ -831,6 +831,13 @@ public final class Check extends Instrumentation {
         }
         Supplier<Boolean> shows = () -> Box.now != null && Box.now.typing() && keyboard() != null;
         for (int i = 0; i < 50 && !shows.get(); i++) SystemClock.sleep(50);
+        if (Box.now == null) {
+            // Android 17 now and then takes the order to open this window and does not follow it. It follows the next one.
+            say("       no window came, opened it again");
+            getTargetContext().startActivity(intent);
+            until("the window", () -> Box.now != null);
+            for (int i = 0; i < 50 && !shows.get(); i++) SystemClock.sleep(50);
+        }
         if (!shows.get() && Box.now != null && Box.now.web == null) {
             // Android 17 now and then loses its own request for the keyboard after our "ime reset". A person taps the box.
             say("       no keyboard came by itself, tapped the box");
