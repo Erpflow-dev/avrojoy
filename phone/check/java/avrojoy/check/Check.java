@@ -741,6 +741,7 @@ public final class Check extends Instrumentation {
     /** The keyboard as it is right after the installation. */
     private void forget() {
         shell("pm clear " + APP);
+        SystemClock.sleep(1500); // Android goes back to its own keyboard, on a busy phone a second later
         use();
     }
 
