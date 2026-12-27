@@ -21,6 +21,7 @@ thread_local! {
     static KEYS: Cell<HHOOK> = const { Cell::new(null_mut()) };
     static MOUSE: Cell<HHOOK> = const { Cell::new(null_mut()) };
     static FRONT: Cell<HWINEVENTHOOK> = const { Cell::new(null_mut()) };
+    static MENU: Cell<bool> = const { Cell::new(false) };
 }
 
 /// Starts listening, again if needed. Windows silently drops a listener that once answered too late.
@@ -45,8 +46,16 @@ pub fn remove() {
     }
 }
 
+/// The bar never becomes active, so Windows does not close its menu on a click elsewhere or on Esc.
+/// While `on`, the listeners do that.
+pub fn menu_open(on: bool) {
+    MENU.set(on);
+    watch_mouse(on);
+}
+
 /// The mouse is only listened to while a click can matter.
 pub fn watch_mouse(on: bool) {
+    let on = on || MENU.get();
     unsafe {
         if on && MOUSE.get().is_null() {
             MOUSE.set(SetWindowsHookExW(WH_MOUSE_LL, Some(on_mouse), GetModuleHandleW(std::ptr::null()), 0));
@@ -64,13 +73,22 @@ enum Front {
     Program(isize),
 }
 
-fn front(hwnd: HWND) -> Front {
+fn class(hwnd: HWND) -> String {
     let mut name = [0u16; 64];
-    let (name, ours) = unsafe {
-        let n = GetClassNameW(hwnd, name.as_mut_ptr(), name.len() as i32);
-        (String::from_utf16_lossy(&name[..n.max(0) as usize]), GetPropW(hwnd, win::wide(OWN_WINDOW).as_ptr()))
-    };
-    match name.as_str() {
+    let n = unsafe { GetClassNameW(hwnd, name.as_mut_ptr(), name.len() as i32) };
+    String::from_utf16_lossy(&name[..n.max(0) as usize])
+}
+
+pub fn program_in_front() -> Option<isize> {
+    match front(unsafe { GetForegroundWindow() }) {
+        Front::Program(w) => Some(w),
+        _ => None,
+    }
+}
+
+fn front(hwnd: HWND) -> Front {
+    let ours = unsafe { GetPropW(hwnd, win::wide(OWN_WINDOW).as_ptr()) };
+    match class(hwnd).as_str() {
         _ if !ours.is_null() => Front::Ours,
         crate::bar::CLASS => Front::Ours,
         "Shell_TrayWnd" | "NotifyIconOverflowWindow" | "TopLevelWindowForOverflowXamlIsland" => Front::Taskbar,
@@ -98,6 +116,10 @@ fn mods() -> Mods {
 fn key(vk: u32, up: bool) -> bool {
     if up {
         return with(|a| a.typing.release(vk));
+    }
+    if vk == VK_ESCAPE as u32 && MENU.get() {
+        unsafe { EndMenu() };
+        return true;
     }
     let front = front(unsafe { GetForegroundWindow() });
     if matches!(front, Front::Ours) {
@@ -141,6 +163,10 @@ unsafe extern "system" fn on_mouse(code: i32, wp: WPARAM, lp: LPARAM) -> LRESULT
         });
         if listed {
             win::post(CHANGED);
+        }
+        let at = unsafe { (*(lp as *const MSLLHOOKSTRUCT)).pt };
+        if MENU.get() && class(unsafe { WindowFromPoint(at) }) != "#32768" {
+            unsafe { EndMenu() }; // the click was not in a menu
         }
     }
     unsafe { CallNextHookEx(null_mut(), code, wp, lp) }

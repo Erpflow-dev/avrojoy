@@ -258,6 +258,38 @@ fn types_into_a_real_text_box() {
     t.quit();
 }
 
+/// Clicks every part of the bar; the text cursor must stay in the text box.
+#[test]
+#[ignore = "types on the real keyboard for some seconds"]
+fn bar_never_takes_the_cursor() {
+    let mut t = Live::start("bar", "");
+    let bar = find("AvrojoyBar");
+    let mut r = RECT::default();
+    unsafe { GetWindowRect(bar, &mut r) };
+    let (w, y) = (r.right - r.left, (r.top + r.bottom) / 2);
+    // Parts are 36, 136, 28, 32 and 32 wide.
+    let x = |at: i32| r.left + at * w / 264;
+    let mut press = |at: i32| {
+        unsafe { SetCursorPos(x(at), y) };
+        pump(50);
+        for flags in [MOUSEEVENTF_LEFTDOWN, MOUSEEVENTF_LEFTUP] {
+            let mi = MOUSEINPUT { dwFlags: flags, ..Default::default() };
+            send_input(INPUT { r#type: INPUT_MOUSE, Anonymous: INPUT_0 { mi } });
+            pump(100);
+        }
+        unsafe { assert!(GetForegroundWindow() == t.window && GetFocus() == t.edit, "the bar took the cursor at {at}") };
+    };
+    press(18); // the letter: Bangla
+    press(100); // the name: nothing
+    press(186); // the menu opens
+    wait("the menu to open", 2.0, || unsafe { IsWindowVisible(find("#32768")) } != 0);
+    t.keys(&[VK_ESCAPE]);
+    wait("Esc to close the menu", 2.0, || unsafe { IsWindowVisible(find("#32768")) } == 0);
+    t.text("k");
+    t.expect("ক");
+    t.quit();
+}
+
 /// Does not type, so it may run while someone works.
 #[test]
 #[ignore = "needs that no other Avrojoy runs"]

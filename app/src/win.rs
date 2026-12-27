@@ -3,11 +3,12 @@
 use crate::files::{self, Settings, State};
 use crate::{bar, hook};
 use avrojoy_text::suggest;
-use avrojoy_text::typing::{Mode, Typing};
+use avrojoy_text::typing::{Mode, Typing, mode_name};
 use std::cell::RefCell;
-use std::ptr::null;
+use std::ptr::{null, null_mut};
 use std::sync::atomic::{AtomicIsize, Ordering::Relaxed};
-use windows_sys::Win32::Foundation::{ERROR_ALREADY_EXISTS, GetLastError, HWND};
+use windows_sys::Win32::Foundation::{ERROR_ALREADY_EXISTS, FARPROC, GetLastError, HWND};
+use windows_sys::Win32::System::LibraryLoader::{GetModuleHandleW, GetProcAddress};
 use windows_sys::Win32::System::Threading::CreateMutexW;
 use windows_sys::Win32::UI::WindowsAndMessaging::*;
 
@@ -54,12 +55,31 @@ pub fn wide(s: &str) -> Vec<u16> {
     s.encode_utf16().chain([0]).collect()
 }
 
+/// A Windows function that older versions may not have. Looked up while running, because a program
+/// that links to a missing function does not start at all.
+pub fn function(dll: &str, name: &std::ffi::CStr) -> FARPROC {
+    unsafe { GetProcAddress(GetModuleHandleW(wide(dll).as_ptr()), name.as_ptr().cast()) }
+}
+
 /// The bar of the running copy, also when it is hidden. Null = not running.
 pub fn find_bar() -> HWND {
     unsafe { FindWindowW(wide(bar::CLASS).as_ptr(), null()) }
 }
 
-/// Brings the listeners in line with the mode, and saves soon. Runs on `CHANGED`.
+/// A change of mode by mouse, from the bar or the tray.
+pub fn switch(change: impl FnOnce(&mut Typing)) {
+    hook::install(); // the person may click because typing stopped working
+    let front = hook::program_in_front();
+    with(|a| {
+        if let Some(w) = front {
+            a.typing.window(w);
+        }
+        change(&mut a.typing);
+    });
+    changed();
+}
+
+/// Brings the screen and the listeners in line with the mode, and saves soon. Runs on `CHANGED`.
 pub fn changed() {
     let (mode, wants_words, save) = with(|a| {
         let mode = a.typing.mode();
@@ -69,6 +89,7 @@ pub fn changed() {
         (mode, mode == Mode::Avro(0) && a.typing.config().suggest, save)
     });
     hook::watch_mouse(mode != Mode::English);
+    bar::redraw();
     if wants_words && !suggest::loaded() {
         std::thread::spawn(suggest::preload); // a second call just waits for the first
     }
@@ -98,6 +119,30 @@ pub fn reload() {
     changed();
 }
 
+/// Menu numbers of the modes start here.
+pub const FIRST_MODE: usize = 100;
+
+/// One menu line for every mode, with a tick at the one that is on.
+pub fn add_modes(menu: HMENU, modes: &[Mode], now: Mode) {
+    for (i, &mode) in modes.iter().enumerate() {
+        let tick = if mode == now { MF_CHECKED } else { MF_UNCHECKED };
+        unsafe { AppendMenuW(menu, MF_STRING | tick, FIRST_MODE + i, wide(mode_name(mode)).as_ptr()) };
+    }
+}
+
+/// Opens Settings or the writing pad as its own process, so closing it gives its memory back.
+pub fn open(role: &str) {
+    let child = std::env::current_exe().and_then(|exe| std::process::Command::new(exe).arg(role).spawn());
+    match child {
+        Ok(child) => drop(unsafe { AllowSetForegroundWindow(child.id()) }),
+        Err(e) => message(&format!("Could not open the window: {e}")),
+    }
+}
+
+pub fn message(text: &str) {
+    unsafe { MessageBoxW(null_mut(), wide(text).as_ptr(), wide("Avrojoy").as_ptr(), MB_ICONWARNING | MB_SETFOREGROUND) };
+}
+
 /// Runs the bar until it is closed.
 pub fn run() {
     unsafe { CreateMutexW(null(), 0, wide("AvrojoyBar").as_ptr()) }; // open until the process ends
@@ -120,10 +165,11 @@ pub fn run() {
     APP.set(Some(App { typing, settings, state }));
 
     BAR.store(bar::create() as isize, Relaxed);
+    bar::start();
     hook::install();
     changed();
     let mut msg = MSG::default();
-    while unsafe { GetMessageW(&mut msg, std::ptr::null_mut(), 0, 0) } > 0 {
+    while unsafe { GetMessageW(&mut msg, null_mut(), 0, 0) } > 0 {
         unsafe {
             TranslateMessage(&msg);
             DispatchMessageW(&msg);

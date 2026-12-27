@@ -2,10 +2,15 @@
 #![windows_subsystem = "windows"]
 
 mod bar;
+mod draw;
 mod files;
 mod hook;
+mod place;
 mod win;
 
 fn main() {
-    win::run();
+    match std::env::args().nth(1).as_deref() {
+        Some("--settings" | "--pad") => {} // these windows come with the next steps
+        _ => win::run(),
+    }
 }
