@@ -2,6 +2,7 @@
 
 use crate::pack::Pack;
 use crate::{files, reg, win};
+use avrojoy_text::typing::Config;
 use std::cmp::Ordering;
 use std::fs::File;
 use std::io::{Error, ErrorKind, Read, Result, Seek, SeekFrom, Write};
@@ -72,7 +73,15 @@ pub fn found(p: &Places) -> (Option<String>, Choice) {
     let version = reg::text(p.root, UNINSTALL, "DisplayVersion").filter(|_| p.app.join(EXE).exists());
     let typing = files::parse_settings(&files::read_in(&p.settings, "settings.txt")).typing;
     let word = reg::text(p.root, ADDIN, "FriendlyName").is_some() || version.is_none() && word_is_here();
-    (version, Choice { avro: typing.avro, bijoy: typing.bijoy, start: starts_with_windows(p.root, &p.app.join(EXE)), word })
+    // A copy that never had Bijoy also says "off". That was not the person's choice.
+    let bijoy = typing.bijoy || Config::default().bijoy && version.is_some() && !has_bijoy(&p.app.join(EXE));
+    (version, Choice { avro: typing.avro, bijoy, start: starts_with_windows(p.root, &p.app.join(EXE)), word })
+}
+
+/// Are the Bijoy layouts in this program?
+fn has_bijoy(exe: &Path) -> bool {
+    let mark = ["<Key", "Layout"].concat(); // in one piece it would be in every program, and tools/setup.py looks for it too
+    std::fs::read(exe).is_ok_and(|all| all.windows(mark.len()).any(|part| part == mark.as_bytes()))
 }
 
 /// Is Microsoft Word on this PC?
@@ -334,7 +343,6 @@ mod tests {
     use crate::files::Theme;
     use crate::pack::tests::{make, setup};
     use crate::reg::tests::Root;
-    use avrojoy_text::typing::Config;
     use std::fs;
     use windows::Win32::System::Com::STGM;
     use windows_sys::Win32::Foundation::FreeLibrary;
@@ -408,6 +416,7 @@ mod tests {
         }
     }
 
+    const WITH_BIJOY: &[u8] = b"a program with <KeyLayout> in it";
     const PROGRAM: [&str; 3] = ["Licences.txt", "avrojoy.exe", "fonts.pack"];
     const NOTHING: Choice = Choice { avro: true, bijoy: false, start: false, word: false };
 
@@ -417,8 +426,9 @@ mod tests {
         assert_eq!(found(&pc.places).0, None);
         let exe = pc.places.app.join("avrojoy.exe");
         let choice = Choice { start: true, ..NOTHING };
-        assert_eq!(pc.install(&[7; 1000], choice), Ok((exe.clone(), Vec::new())));
-        assert_eq!((pc.read("avrojoy.exe"), pc.read("Licences.txt")), (Some(vec![7; 1000]), Some(b"free".to_vec())));
+        let program = [WITH_BIJOY, &[7; 1000]].concat();
+        assert_eq!(pc.install(&program, choice), Ok((exe.clone(), Vec::new())));
+        assert_eq!((pc.read("avrojoy.exe"), pc.read("Licences.txt")), (Some(program), Some(b"free".to_vec())));
         assert_eq!(pc.names(), PROGRAM);
         let pack = Pack::open(&pc.places.app.join("fonts.pack"), 0).unwrap();
         assert_eq!(pack.load(&pack.families[0].faces[0]).unwrap(), b"font");
@@ -446,6 +456,15 @@ mod tests {
         assert_eq!((pc.text(UNINSTALL, "DisplayName"), found(&pc.places).0), (None, None));
         assert!(files::read_in(&pc.places.settings, "settings.txt").contains("theme=dark"));
         assert_eq!(uninstall(&pc.places), Ok(false), "nothing there is fine");
+    }
+
+    #[test]
+    fn bijoy_is_ticked_after_a_copy_that_never_had_it() {
+        let pc = Pc::new("bijoy");
+        pc.install(b"from GitHub", NOTHING).unwrap();
+        assert_eq!(found(&pc.places).1.bijoy, Config::default().bijoy);
+        pc.install(WITH_BIJOY, NOTHING).unwrap();
+        assert!(!found(&pc.places).1.bijoy, "here the person turned it off");
     }
 
     #[test]

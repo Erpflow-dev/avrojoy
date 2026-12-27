@@ -179,7 +179,9 @@ pub const FIRST_MODE: usize = 100;
 pub fn add_modes(menu: HMENU, modes: &[Mode], now: Mode) {
     for (i, &mode) in modes.iter().enumerate() {
         let tick = if mode == now { MF_CHECKED } else { MF_UNCHECKED };
-        unsafe { AppendMenuW(menu, MF_STRING | tick, FIRST_MODE + i, wide(mode_name(mode)).as_ptr()) };
+        // Windows puts what follows the tab at the right edge.
+        let keys = with(|a| a.typing.shortcut_of(mode)).map(|s| format!("\t{}", files::shortcut_text(&s))).unwrap_or_default();
+        unsafe { AppendMenuW(menu, MF_STRING | tick, FIRST_MODE + i, wide(&format!("{}{keys}", mode_name(mode))).as_ptr()) };
     }
 }
 

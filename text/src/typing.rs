@@ -260,13 +260,23 @@ impl Typing {
         layout::all().get(i - 1).filter(|l| l.has_altgr())
     }
 
+    /// The shortcut that leads to this keyboard.
+    pub fn shortcut_of(&self, mode: Mode) -> Option<Shortcut> {
+        self.by_shortcut().iter().position(|m| *m == mode).map(|i| self.config.shortcuts[i])
+    }
+
+    /// Where the three shortcuts lead.
+    fn by_shortcut(&self) -> [Mode; 3] {
+        [Mode::Avro(self.last_avro), Mode::Bijoy(0), Mode::Bijoy(1)]
+    }
+
     /// The mode a shortcut leads to.
     fn shortcut(&self, vk: u32, m: Mods) -> Option<Mode> {
         if m.win || m.ralt || self.alt_hidden {
             return None;
         }
         let pressed = Shortcut { ctrl: m.lctrl || m.rctrl, alt: m.lalt, shift: m.shift, vk };
-        let modes = [Mode::Avro(self.last_avro), Mode::Bijoy(0), Mode::Bijoy(1)];
+        let modes = self.by_shortcut();
         let mode = (0..3).find(|&i| self.config.shortcuts[i] == pressed && self.installed(modes[i])).map(|i| modes[i])?;
         let on = mode == self.mode || matches!((mode, self.mode), (Mode::Avro(_), Mode::Avro(_)));
         Some(if on { Mode::English } else { mode })
@@ -574,6 +584,14 @@ mod tests {
     }
 
     /// The program sees Alt go down and up, but not the letter. Alone, that opens its menu.
+    #[test]
+    fn each_keyboard_tells_its_shortcut() {
+        let t = Typing::new(Config::default(), Mode::Avro(3), 3, HashMap::new());
+        let [avro, classic, unicode] = Config::default().shortcuts;
+        assert_eq!([Mode::Avro(3), Mode::Bijoy(0), Mode::Bijoy(1)].map(|m| t.shortcut_of(m)), [avro, classic, unicode].map(Some));
+        assert_eq!([Mode::English, Mode::Avro(0)].map(|m| t.shortcut_of(m)), [None; 2], "F12 leads to the Avro layout used last");
+    }
+
     #[test]
     fn alt_shortcut_opens_no_menu() {
         let alt_z = Shortcut { alt: true, vk: 0x5A, ..Default::default() };

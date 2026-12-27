@@ -166,6 +166,9 @@ impl Window {
             // One must stay.
             ui.add_enabled_ui(t.bijoy, |ui| tick(ui, &mut t.avro, "Avro", "Type English letters and get Bangla, or use a fixed layout such as Probhat."));
             ui.add_enabled_ui(t.avro, |ui| tick(ui, &mut t.bijoy, "Bijoy", "Classic for SutonnyMJ and other Bijoy fonts, Unicode for all others."));
+        } else {
+            let why = "This copy has no Bijoy: its layout belongs to its owner.";
+            ui.label(RichText::new(why).small().weak());
         }
         part(ui, "Shortcuts");
         ui.label(RichText::new("Press once for Bangla, and again for English.").small().weak());
@@ -461,6 +464,13 @@ mod tests {
         let text = written(|ui| w.program(ui));
         assert!(text.contains("9.8.7"), "{text}");
         assert_eq!(text.contains("Update now"), !Config::default().bijoy, "GitHub has no copy with Bijoy: {text}");
+    }
+
+    #[test]
+    fn a_copy_without_bijoy_says_so() {
+        let text = written(|ui| window().keyboards(ui));
+        assert_eq!(text.contains("no Bijoy"), !Config::default().bijoy, "{text}");
+        assert_eq!(text.contains("Bijoy Unicode"), Config::default().bijoy, "{text}");
     }
 
     #[test]
