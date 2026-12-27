@@ -2,11 +2,11 @@
 <h1 align="center">Avrojoy</h1>
 <p align="center">Avro and Bijoy style Bangla typing in one small app.<br>অভ্র ও বিজয়, এক অ্যাপে।</p>
 <p align="center">
-<a href="https://github.com/Erpflow-dev/avrojoy/releases/download/v0.3.0/AvrojoySetup.exe"><img src="assets/download.svg" height="64" alt="Download for Windows 10 and 11"></a>
-<a href="https://github.com/Erpflow-dev/avrojoy/releases/download/v0.3.0/AvrojoySetup-Windows7.exe"><img src="assets/download-windows7.svg" height="64" alt="Download for Windows 7, 8 or a 32-bit Windows"></a>
+<a href="https://github.com/Erpflow-dev/avrojoy/releases/download/v0.3.1/AvrojoySetup.exe"><img src="assets/download.svg" height="64" alt="Download for Windows 10 and 11"></a>
+<a href="https://github.com/Erpflow-dev/avrojoy/releases/download/v0.3.1/AvrojoySetup-Windows7.exe"><img src="assets/download-windows7.svg" height="64" alt="Download for Windows 7, 8 or a 32-bit Windows"></a>
 </p>
 
-**Status: test version, 0.3.0.** It was tested on one Windows 11 PC so far. If something goes wrong, please
+**Status: test version, 0.3.1.** It was tested on one Windows 11 PC so far. If something goes wrong, please
 [tell us](https://github.com/Erpflow-dev/avrojoy/issues).
 
 ## Download
@@ -15,8 +15,8 @@ With the buttons above, or here. All versions are on the [releases page](https:/
 
 | Your Windows | File |
 |---|---|
-| Windows 10 or 11 | [AvrojoySetup.exe](https://github.com/Erpflow-dev/avrojoy/releases/download/v0.3.0/AvrojoySetup.exe) |
-| Windows 7, 8, or a 32-bit Windows | [AvrojoySetup-Windows7.exe](https://github.com/Erpflow-dev/avrojoy/releases/download/v0.3.0/AvrojoySetup-Windows7.exe). Nobody has tried it on a real Windows 7 yet |
+| Windows 10 or 11 | [AvrojoySetup.exe](https://github.com/Erpflow-dev/avrojoy/releases/download/v0.3.1/AvrojoySetup.exe) |
+| Windows 7, 8, or a 32-bit Windows | [AvrojoySetup-Windows7.exe](https://github.com/Erpflow-dev/avrojoy/releases/download/v0.3.1/AvrojoySetup-Windows7.exe). Nobody has tried it on a real Windows 7 yet |
 
 Start it, tick the fonts you want, and press Install. Then F12 switches between English and Bangla. The file is not signed,
 so Windows may warn about an unknown publisher. These files have the Avro keyboards, not Bijoy: its layout files belong to
