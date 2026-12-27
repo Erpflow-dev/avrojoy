@@ -2,7 +2,8 @@
 
     python tools/win7.py target/x86_64-win7-windows-msvc/release/avrojoy.exe
 
-A program that links to a missing function does not start at all. The list of newer functions below is
+A program that links to a missing function does not start at all, unless it is linked to look for it only when
+used: such a function is listed too, but does not count as a fault. The list of newer functions below is
 not complete, so this does not replace a try on a real Windows 7.
 """
 import re
@@ -51,7 +52,7 @@ def imports(data):
                 if not value:
                     break
                 by_number = value >> (63 if wide else 31)
-                yield dll, "#%d" % (value & 0xFFFF) if by_number else text(value + 2)
+                yield dll, "#%d" % (value & 0xFFFF) if by_number else text(value + 2), folder == 13
                 name += 8 if wide else 4
             entry += step
 
@@ -65,11 +66,11 @@ def main():
             data = f.read()
         all_of = list(imports(data))
         system = struct.unpack_from("<HH", data, struct.unpack_from("<I", data, 0x3C)[0] + 24 + 48)
-        newer = sorted({f"{dll}: {name}" for dll, name in all_of if NEWER.fullmatch(name) or NEWER.match(name) or NEWER_DLL.search(dll)})
+        newer = sorted({(late, f"{dll}: {name}") for dll, name, late in all_of if NEWER.match(name) or NEWER_DLL.search(dll)})
         print(f"{path}: {len(all_of)} functions, made for Windows {system[0]}.{system[1]} and later")
-        for line in newer:
-            print("  not in Windows 7:", line)
-        bad |= bool(newer) or system > (6, 1) or not all_of
+        for late, line in newer:
+            print("  not in Windows 7, looked for only when used:" if late else "  not in Windows 7:", line)
+        bad |= not all(late for late, _ in newer) or system > (6, 1) or not all_of
     sys.exit(bad)
 
 

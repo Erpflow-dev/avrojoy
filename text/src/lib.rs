@@ -2,6 +2,7 @@
 
 pub mod avro;
 pub mod bijoy;
+pub mod codes;
 pub mod layout;
 pub mod phonetic;
 pub mod suggest;

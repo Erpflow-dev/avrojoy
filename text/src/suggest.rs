@@ -124,6 +124,16 @@ pub fn words(english: &str) -> Vec<String> {
     out
 }
 
+/// True for a word of the list, spelled exactly so.
+pub fn known(word: &str) -> bool {
+    exact(word).contains(&word)
+}
+
+/// Every word of the list.
+pub fn all_words() -> impl Iterator<Item = &'static str> {
+    dict().index.iter().map(|(_, word)| *word)
+}
+
 /// Warm up the dictionary off the typing thread.
 pub fn preload() {
     dict();

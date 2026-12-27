@@ -1,5 +1,5 @@
 [workspace]
-members = ["text", "app"]
+members = ["text", "app", "word"]
 resolver = "3"
 
 # Small and fast: size-optimised, one codegen unit, no symbols.
@@ -9,3 +9,8 @@ lto = true
 codegen-units = 1
 panic = "abort"
 strip = true
+
+# The Word add-on lives inside Word: a fault must be caught there, never end Word.
+[profile.word]
+inherits = "release"
+panic = "unwind"

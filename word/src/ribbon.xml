@@ -1,0 +1,32 @@
+<customUI xmlns="http://schemas.microsoft.com/office/2009/07/customui" onLoad="Loaded">
+  <ribbon>
+    <tabs>
+      <tab id="avrojoy" label="Avrojoy">
+        <group id="convert" label="Convert">
+          <button id="ToUnicode" label="Bijoy to Unicode" size="large" imageMso="ConvertTextToTable" onAction="Press"
+            screentip="Bijoy to Unicode" supertip="Changes Bijoy text into Unicode, in the selection or the whole document. English and all formatting stay."/>
+          <button id="ToBijoy" label="Unicode to Bijoy" size="large" imageMso="ConvertTableToText" onAction="Press"
+            screentip="Unicode to Bijoy" supertip="Changes Unicode Bangla into Bijoy, in the selection or the whole document. English and all formatting stay."/>
+        </group>
+        <group id="checking" label="Check">
+          <button id="Check" label="Check document" size="large" imageMso="SpellingAndGrammar" onAction="Press"
+            screentip="Check document" supertip="Lists the fonts of this document and Bangla writing that looks broken. Nothing changes until you say so."/>
+        </group>
+        <group id="fonts" label="Fonts">
+          <dropDown id="BanglaFont" label="Bangla font" sizeString="WWWWWWWWWWWW" onAction="Choose" getItemCount="Count" getItemLabel="Label" getSelectedItemIndex="Chosen"
+            screentip="Font for Unicode Bangla" supertip="Used by Bijoy to Unicode. Choosing another one offers to change the document too."/>
+          <dropDown id="BijoyFont" label="Bijoy font" sizeString="WWWWWWWWWWWW" onAction="Choose" getItemCount="Count" getItemLabel="Label" getSelectedItemIndex="Chosen"
+            screentip="Font for Bijoy text" supertip="Used by Unicode to Bijoy. Choosing another one offers to change the document too."/>
+        </group>
+        <group id="more" label="More">
+          <menu id="numbers" label="Numbers" size="large" imageMso="NumberingRestart" screentip="Numbers" supertip="Changes numbers between English and Bangla.">
+            <button id="BanglaFigures" label="123 to ১২৩" onAction="Press"/>
+            <button id="EnglishFigures" label="১২৩ to 123" onAction="Press"/>
+          </menu>
+          <button id="SendReady" label="Send-ready" size="large" imageMso="FileSendAsAttachment" onAction="Press"
+            screentip="Send-ready" supertip="Puts the Bangla fonts inside the file, so that it looks right on a PC without them."/>
+        </group>
+      </tab>
+    </tabs>
+  </ribbon>
+</customUI>
