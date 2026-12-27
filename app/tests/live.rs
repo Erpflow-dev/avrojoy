@@ -11,6 +11,7 @@ use std::time::{Duration, Instant};
 use windows_sys::Win32::Foundation::{HWND, LPARAM, LRESULT, POINT, RECT, WPARAM};
 use windows_sys::Win32::Graphics::Gdi::ClientToScreen;
 use windows_sys::Win32::System::DataExchange::GetClipboardSequenceNumber;
+use windows_sys::Win32::System::LibraryLoader::LoadLibraryW;
 use windows_sys::Win32::UI::Input::KeyboardAndMouse::*;
 use windows_sys::Win32::UI::Shell::*;
 use windows_sys::Win32::UI::WindowsAndMessaging::*;
@@ -246,6 +247,24 @@ impl Live {
         unsafe { SetWindowTextW(self.edit, wide("").as_ptr()) };
     }
 
+    /// Puts a text box in front that looks like another program's: the system's `kind` under the name `class`.
+    fn other_box(&mut self, kind: &str, class: &str, proc: WNDPROC) {
+        let (kind, class) = (wide(kind), wide(class));
+        unsafe {
+            let mut c = WNDCLASSW::default();
+            assert!(GetClassInfoW(null_mut(), kind.as_ptr(), &mut c) != 0, "no such text box");
+            c.lpfnWndProc = proc.or(c.lpfnWndProc);
+            c.lpszClassName = class.as_ptr();
+            c.hInstance = null_mut();
+            RegisterClassW(&c);
+            let style = WS_CHILD | WS_VISIBLE | ES_MULTILINE as u32;
+            self.edit = CreateWindowExW(0, class.as_ptr(), null(), style, 0, 0, 540, 200, self.window, null_mut(), null_mut(), null());
+            assert!(!self.edit.is_null());
+            BringWindowToTop(self.edit);
+            SetFocus(self.edit);
+        }
+    }
+
     fn quit(mut self) {
         unsafe { PostMessageW(find("AvrojoyBar"), QUIT, 0, 0) };
         wait("Avrojoy to close", 3.0, || self.child.ended().is_some_and(|code| code.success()));
@@ -363,6 +382,64 @@ fn list_shows_under_the_cursor() {
     wait("the list to close", 1.0, || !shown());
     t.expect("শিক্ষা ");
     wait("the pick to be saved", 3.0, || t.dir.read("choices.txt").contains("শিক্ষা"));
+    t.quit();
+}
+
+/// A text box that completes words by itself, as Excel does under a cell with কলম.
+unsafe extern "system" fn completing_box(hwnd: HWND, msg: u32, wp: WPARAM, lp: LPARAM) -> LRESULT {
+    unsafe {
+        let mut edit = WNDCLASSW::default();
+        GetClassInfoW(null_mut(), wide("EDIT").as_ptr(), &mut edit);
+        let r = CallWindowProcW(edit.lpfnWndProc, hwnd, msg, wp, lp);
+        let mut b = [0u16; 100];
+        let n = GetWindowTextW(hwnd, b.as_mut_ptr(), 100) as usize;
+        let word = wide("কলম");
+        if msg == WM_CHAR && wp >= 32 && n > 0 && word.starts_with(&b[..n]) {
+            SetWindowTextW(hwnd, word.as_ptr());
+            SendMessageW(hwnd, 0xB1, n, -1); // EM_SETSEL: the added letters are selected
+        }
+        r
+    }
+}
+
+#[test]
+#[ignore = "types on the real keyboard for some seconds"]
+fn corrects_words_the_program_completes() {
+    let mut t = Live::start("completes", "shown=0\ntold=1\n");
+    t.other_box("EDIT", "EXCEL6", Some(completing_box)); // the name of Excel's own box
+    t.keys(&[F12]);
+    t.text("k");
+    wait("the box to complete the word", 1.0, || t.shown() == "কলম");
+    t.text("hata");
+    t.expect("খাতা");
+    t.text("kol");
+    t.keys(&[VK_BACK]);
+    t.text("k ");
+    t.expect("কক ");
+    t.quit();
+}
+
+/// Notepad of Windows 11 gets its letters as messages, and those come before keys that still wait.
+#[test]
+#[ignore = "types on the real keyboard for some seconds"]
+fn keeps_the_order_in_a_busy_notepad() {
+    unsafe { LoadLibraryW(wide("Msftedit.dll").as_ptr()) };
+    let mut t = Live::start("notepad", "shown=0\ntold=1\n");
+    t.other_box("RICHEDIT50W", "RichEditD2DPT", None);
+    t.keys(&[F12]);
+    pump(1000);
+    // All keys arrive before the box handles the first one.
+    let busy = |t: &mut Live, keys: &[u16]| {
+        for &vk in keys {
+            t.check();
+            assert!(try_input(key_input(vk, false)) && try_input(key_input(vk, true)), "Windows refuses the key");
+        }
+    };
+    busy(&mut t, &"AMI KHAI".bytes().map(u16::from).collect::<Vec<_>>());
+    busy(&mut t, &[VK_RETURN, 0x47, 0x41, 0x4E, VK_SPACE]); // gan
+    t.expect("আমি খাই\r\nগান ");
+    busy(&mut t, &[0x47, VK_SPACE, VK_BACK, VK_BACK, 0x4B]); // g, Space, twice Backspace, k
+    t.expect("ক");
     t.quit();
 }
 

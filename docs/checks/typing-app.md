@@ -16,12 +16,17 @@ Checked on 27 December 2026 on one PC: Windows 11 Pro, release build.
 | Tray icon comes back after Explorer restarts | yes | pass, with Windows' own message sent by the test |
 | Settings opens once and does not touch the clipboard | yes | pass |
 | Typing into a real text box: Avro, Bijoy, Caps Lock, right Alt, a click in the middle of a word, after sleep | right text | pass |
-| 200 words, one key right after the other | no letter lost | pass |
+| 200 words, one key right after the other, in a plain text box | no letter lost | pass |
 | 160,000 random runs of 12 keys, all 8 keyboards | never erase text that was there before | pass (rules only, without Windows) |
 | Clicking the bar keeps the text cursor | yes | pass |
 | Suggestion list under the cursor, Down picks a word | yes | pass |
-| Notepad, Word, Chrome, Windows search by hand | all | open |
-| Excel cells and browser address bars, which complete words by themselves | no letters left behind | open; the review expects a fault here |
+| Word: Avro, Bijoy, corrections, list, new line, middle of a line, fast | right text | pass |
+| Excel: the same, also under a cell that begins the same (Excel completes the word) | right text | pass, after a fix: খাতা under কলম became কখাতা |
+| Chrome: text box, rich text, address bar with a completed search, a form field that takes only Bangla letters | right text | pass, after a fix in the address bar |
+| Notepad of Windows 11 | right text | pass, after a fix: quick corrections left letters behind |
+| Bijoy Unicode র্ typed after its letter, in all four | right text | pass, after a fix: in Excel the র্ was lost |
+| 60,000 random runs with র্ | only its own letter is typed again | pass (rules only) |
+| Windows search, Edge, Firefox, LibreOffice | right text | open |
 | 150% scaling | nothing cut | pictures only; not on a real screen |
 | Start with Windows | works | open |
 | Windows 7, 64 and 32 bit | builds, needs nothing newer | both build (`tools/win7.py` finds nothing newer); **not tried on a real Windows 7** |
@@ -31,6 +36,9 @@ dark; the bar and the list also in high contrast.
 
 ## Known limits
 
+- Notepad of Windows 11 mixes up letters above about 20 keys a second. At 28 keys a second it does so with plain
+  English and without Avrojoy too.
+- Firefox can complete addresses in its address bar; corrections there are not looked after yet.
 - The first word after the program starts has no suggestions when it is typed faster than the word list loads.
 - A shortcut key whose release gets lost, as when Windows asks for administrator rights, eats that letter once.
 - In fixed Avro layouts the first vowel after switching to Bangla or after a click is a sign (া), not a letter (আ), as in

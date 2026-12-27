@@ -125,6 +125,8 @@ pub struct Engine {
     /// Last Bangla layout used, restored by a tray click.
     pub def: usize,
     que: Vec<char>,
+    /// What really stands before the text cursor, as far as known. `que` follows the original and can differ.
+    typed: Vec<char>,
     delay_key: bool,
     delay_timer: i32,
     delay_out: String,
@@ -138,6 +140,7 @@ impl Engine {
             cur: None,
             def: 0,
             que: vec![MARK; QUE_LEN],
+            typed: Vec::new(),
             delay_key: false,
             delay_timer: 0,
             delay_out: String::new(),
@@ -155,6 +158,7 @@ impl Engine {
     /// Forget what was typed, because the text cursor may have moved. Keeps the layout choice.
     pub fn forget(&mut self) {
         self.que = vec![MARK; QUE_LEN];
+        self.typed.clear();
         self.delay_key = false;
         self.delay_timer = 0;
         self.delay_out.clear();
@@ -178,6 +182,29 @@ impl Engine {
         self.trim_que();
     }
 
+    /// Follows what was sent to the program.
+    fn remember(&mut self, sent: &[Action]) {
+        for a in sent {
+            match a {
+                Action::Text(t) => self.typed.extend(t.chars()),
+                Action::Backspace => drop(self.typed.pop()),
+                _ => self.typed.clear(),
+            }
+        }
+        let old = self.typed.len().saturating_sub(QUE_LEN);
+        self.typed.drain(..old);
+    }
+
+    /// The last letter with its conjunct and signs. None when not known.
+    fn last_letter(&self) -> Option<String> {
+        let consonant = |c: char| matches!(c, 'ক'..='হ' | '\u{9dc}'..='\u{9df}' | 'ৎ');
+        let mut at = self.typed.iter().rposition(|&c| !matches!(c, 'ঁ'..='ঃ' | '়' | 'া'..='ৌ' | 'ৗ'))?;
+        while at >= 2 && self.typed[at - 1] == '্' && consonant(self.typed[at - 2]) {
+            at -= 2;
+        }
+        consonant(self.typed[at]).then(|| self.typed[at..].iter().collect())
+    }
+
     fn right(&self, n: usize) -> String {
         self.que[self.que.len().saturating_sub(n)..].iter().collect()
     }
@@ -191,6 +218,7 @@ impl Engine {
         } else {
             self.set_layout(Some(i));
             self.que = vec![MARK; QUE_LEN];
+            self.typed.clear();
         }
         Some(self.cur)
     }
@@ -204,9 +232,15 @@ impl Engine {
             32 if !self.layouts[li].keys.contains_key(&32) => self.reque(" "),
             _ => {}
         }
-        let key = self.layouts[li].keys.get(&vk)?;
+        let start = out.len();
+        let Some(key) = self.layouts[li].keys.get(&vk) else {
+            self.typed.clear();
+            return None;
+        };
         let side = shift as usize;
         let (text, opt) = (key.out[side].clone(), key.opt[side]);
+        // Typing the letter again is safer than the arrow keys, which leave the cell in Excel.
+        let retype = if opt == Opt::MoveL { self.last_letter() } else { None };
 
         match opt {
             Opt::DeInc(n) if !self.delay_key && self.delay_timer == 4 => {
@@ -215,7 +249,10 @@ impl Engine {
                 self.delay_timer = 4 + n;
                 out.push(Action::Backspace);
             }
-            Opt::MoveL => out.push(Action::Left),
+            Opt::MoveL => match &retype {
+                Some(letter) => out.extend(letter.chars().map(|_| Action::Backspace)),
+                None => out.push(Action::Left),
+            },
             _ => {}
         }
         if opt == Opt::Delay {
@@ -232,12 +269,12 @@ impl Engine {
             } else {
                 self.reque(&text);
             }
-            out.push(Action::Text(text.clone()));
+            out.push(Action::Text(format!("{text}{}", retype.as_deref().unwrap_or_default())));
             if self.delay_timer > 0 {
                 self.delay_timer -= 1;
             }
         }
-        if opt == Opt::MoveL {
+        if opt == Opt::MoveL && retype.is_none() {
             out.push(Action::Right);
         }
         if opt == Opt::Xtra {
@@ -298,6 +335,7 @@ impl Engine {
             out.push(Action::Text(d));
             self.delay_key = false;
         }
+        self.remember(&out[start..]);
         Some(())
     }
 }
@@ -370,6 +408,31 @@ mod tests {
         assert_eq!(type_keys(1, "jmA"), "কর্ম"); // reph moves before ma
         assert_eq!(type_keys(1, "gfdm"), "আমি");
         assert_eq!(type_keys(1, "hfQVf"), "বাংলা");
+    }
+
+    /// Arrow keys leave the cell in Excel, and step over one letter or a whole conjunct, as each program likes.
+    #[test]
+    fn reph_needs_no_arrow_keys() {
+        let mut e = Engine::new(builtin_layouts());
+        e.set_layout(Some(1));
+        let mut acts = Vec::new();
+        for (vk, shift) in [(74, false), (77, false), (65, true)] {
+            e.key(vk, shift, &mut acts); // j m A
+        }
+        assert_eq!(acts[2..], [Action::Backspace, Action::Text("র্ম".into())]);
+        assert_eq!(type_keys(1, "jmfA"), "কর্মা"); // also after the vowel sign
+        assert_eq!(type_keys(1, "jgNA"), "র্ক্ষ"); // before the whole conjunct
+        assert_eq!(type_keys(1, "hdmA"), "বর্মি"); // with an i-sign typed first
+        // Odd orders, where the history of the original differs from the text: nothing else may be erased.
+        for keys in ["aZA", "DAA", "mcfA"] {
+            let shown = type_keys(1, &format!("fff{keys}"));
+            assert!(shown.starts_with("াাা"), "{keys}: {shown}");
+        }
+        // Nothing known about the letter before the cursor: as before.
+        e.forget();
+        acts.clear();
+        e.key(65, true, &mut acts);
+        assert_eq!(acts, [Action::Left, Action::Text("র্".into()), Action::Right]);
     }
 
     #[test]

@@ -1,8 +1,9 @@
 //! Listens to the keyboard and mouse, and sends the letters to the program in front.
 
+use crate::caret;
 use crate::win::{self, CHANGED, with};
 use avrojoy_text::bijoy::Action;
-use avrojoy_text::typing::Mods;
+use avrojoy_text::typing::{Mode, Mods};
 use std::cell::Cell;
 use std::ptr::null_mut;
 use windows_sys::Win32::Foundation::{HWND, LPARAM, LRESULT, WPARAM};
@@ -13,6 +14,9 @@ use windows_sys::Win32::UI::WindowsAndMessaging::*;
 
 /// Marks our own keys ("AVRJ"). Keys typed by other programs count as real keys.
 const TAG: usize = 0x4156_524A;
+
+/// A narrow space no word contains. Typed and erased again, it takes away what a program added to the word.
+const HELPER: u16 = 0x202F;
 
 /// Our Settings and writing pad windows carry this window property.
 pub const OWN_WINDOW: &str = "AvrojoyWindow";
@@ -157,20 +161,21 @@ fn key(vk: u32, up: bool) -> bool {
         return false;
     }
     let (m, mut out) = (mods(), Vec::new());
-    let (hide, changed) = with(|a| {
+    let (hide, changed, bangla) = with(|a| {
         let t = &mut a.typing;
         let (mode, listed) = (t.mode(), t.list().0.len() > 1);
         if let Front::Program(w) = front {
             t.window(w);
         }
         let hide = t.press(vk, m, &mut out);
-        (hide, listed || mode != t.mode() || t.list().0.len() > 1)
+        (hide, listed || mode != t.mode() || t.list().0.len() > 1, t.mode() != Mode::English)
     });
     send(&out);
     if changed {
         win::post(CHANGED);
     }
-    hide
+    let plain = !(m.shift || m.lctrl || m.rctrl || m.lalt || m.ralt || m.win);
+    hide || bangla && plain && passes_as_message(vk as u16)
 }
 
 unsafe extern "system" fn on_key(code: i32, wp: WPARAM, lp: LPARAM) -> LRESULT {
@@ -214,12 +219,78 @@ unsafe extern "system" fn on_front(_: HWINEVENTHOOK, _: u32, hwnd: HWND, _: i32,
 
 /// Types into the program in front.
 pub fn send(actions: &[Action]) {
+    if actions.is_empty() {
+        return;
+    }
+    let focus = caret::focus();
+    let class = class(focus);
+    if class == NOTEPAD && post_to(focus, actions) {
+        return;
+    }
+    let browser = class == "Chrome_WidgetWin_1";
+    let completes = class.starts_with("EXCEL") || browser && caret::in_address_bar();
+    let v = inputs(actions, completes);
+    unsafe { SendInput(v.len() as u32, v.as_ptr(), size_of::<INPUT>() as i32) };
+    if browser {
+        caret::watch(focus);
+    }
+}
+
+/// The text box of Notepad in Windows 11. It loses some of several Backspaces that come at once, unless they
+/// are messages.
+const NOTEPAD: &str = "RichEditD2DPT";
+
+/// Messages come before keys that still wait, so a quick key between two words must be a message as well.
+fn passes_as_message(vk: u16) -> bool {
+    if !matches!(vk, VK_SPACE | VK_RETURN | VK_BACK) {
+        return false;
+    }
+    let focus = caret::focus();
+    class(focus) == NOTEPAD && if vk == VK_SPACE { post(focus, WM_CHAR, vk, 1) } else { post_key(focus, vk) }
+}
+
+fn post(to: HWND, msg: u32, wp: u16, lp: u32) -> bool {
+    unsafe { PostMessageW(to, msg, wp as WPARAM, lp as i32 as LPARAM) != 0 }
+}
+
+fn post_key(to: HWND, vk: u16) -> bool {
+    let place = unsafe { MapVirtualKeyW(vk as u32, MAPVK_VK_TO_VSC) } << 16 | 1;
+    post(to, WM_KEYDOWN, vk, place) && post(to, WM_KEYUP, vk, place | 0xC000_0000)
+}
+
+/// False if that is not possible here.
+fn post_to(text_box: HWND, actions: &[Action]) -> bool {
+    if !actions.iter().all(|a| matches!(a, Action::Text(_) | Action::Backspace)) {
+        return false;
+    }
+    for (i, a) in actions.iter().enumerate() {
+        let sent = match a {
+            Action::Text(t) => t.encode_utf16().all(|u| post(text_box, WM_CHAR, u, 1)),
+            _ => post_key(text_box, VK_BACK),
+        };
+        if !sent && i == 0 {
+            return false; // Windows refuses, so nothing was typed
+        }
+    }
+    true
+}
+
+/// `completes`: the program may have added letters of its own after the cursor, and selected them.
+fn inputs(actions: &[Action], completes: bool) -> Vec<INPUT> {
     let mut v: Vec<INPUT> = Vec::with_capacity(16);
     let mut put = |vk: u16, scan: u16, flags: u32| {
         let ki = KEYBDINPUT { wVk: vk, wScan: scan, dwFlags: flags, time: 0, dwExtraInfo: TAG };
         v.push(INPUT { r#type: INPUT_KEYBOARD, Anonymous: INPUT_0 { ki } });
     };
+    let mut erasing = false;
     for a in actions {
+        let more = std::mem::replace(&mut erasing, *a == Action::Backspace);
+        if completes && erasing && !more {
+            put(0, HELPER, KEYEVENTF_UNICODE);
+            put(0, HELPER, KEYEVENTF_UNICODE | KEYEVENTF_KEYUP);
+            put(VK_BACK, 0, 0);
+            put(VK_BACK, 0, KEYEVENTF_KEYUP);
+        }
         match a {
             Action::Text(t) => {
                 for u in t.encode_utf16() {
@@ -252,14 +323,28 @@ pub fn send(actions: &[Action]) {
             }
         }
     }
-    if !v.is_empty() {
-        unsafe { SendInput(v.len() as u32, v.as_ptr(), size_of::<INPUT>() as i32) };
-    }
+    v
 }
 
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    /// A program that completed the word has its own letters selected; the first Backspace takes only those.
+    #[test]
+    fn a_helper_letter_takes_the_completed_part_away() {
+        let codes = |completes| {
+            let actions = [Action::Backspace, Action::Backspace, Action::Text("খ".into())];
+            let sent = inputs(&actions, completes).into_iter().map(|i| unsafe { i.Anonymous.ki });
+            sent.filter(|k| k.dwFlags & KEYEVENTF_KEYUP == 0).map(|k| k.wVk.max(k.wScan)).collect::<Vec<_>>()
+        };
+        assert_eq!(codes(false), [VK_BACK, VK_BACK, 0x996]);
+        assert_eq!(codes(true), [HELPER, VK_BACK, VK_BACK, VK_BACK, 0x996]);
+        assert_eq!(inputs(&[Action::Text("ক".into())], true).len(), 2, "nothing to erase, no helper");
+        // The program completes again after the text in between.
+        let twice = [Action::Backspace, Action::Text("ক".into()), Action::Backspace];
+        assert_eq!(inputs(&twice, true).len(), inputs(&twice, false).len() + 2 * 4);
+    }
 
     /// Windows drops a slow listener without a word, so both must be new after waking up.
     #[test]
