@@ -273,3 +273,30 @@ pub fn run() {
         }
     }
 }
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn the_menu_shows_the_shortcuts() {
+        let settings = Settings::default();
+        let typing = Typing::new(settings.typing.clone(), Mode::Avro(0), 0, Default::default());
+        let modes = typing.modes();
+        APP.set(Some(App { typing, settings, state: State::default(), drawn: None }));
+        let menu = unsafe { CreatePopupMenu() };
+        add_modes(menu, &modes, Mode::English);
+        let lines: Vec<String> = (0..modes.len())
+            .map(|i| {
+                let mut text = [0u16; 64];
+                let length = unsafe { GetMenuStringW(menu, i as u32, text.as_mut_ptr(), 64, MF_BYPOSITION) };
+                String::from_utf16_lossy(&text[..length as usize])
+            })
+            .collect();
+        unsafe { DestroyMenu(menu) };
+        assert_eq!(lines[..3], ["English", "Avro Phonetic\tF12", "Probhat"]);
+        if modes.contains(&Mode::Bijoy(1)) {
+            assert_eq!(lines[lines.len() - 2..], ["Bijoy Classic\tCtrl+Alt+B", "Bijoy Unicode\tCtrl+Alt+V"]);
+        }
+    }
+}
