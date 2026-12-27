@@ -1,7 +1,7 @@
 //! The always-running process: its shared state, its messages and its start and end.
 
 use crate::files::{self, Settings, State};
-use crate::{bar, hook, tray};
+use crate::{bar, hook, list, tray};
 use avrojoy_text::suggest;
 use avrojoy_text::typing::{Mode, Typing, mode_name};
 use std::cell::RefCell;
@@ -20,11 +20,15 @@ pub const TRAY: u32 = WM_APP + 2;
 pub const SHOW: u32 = WM_APP + 3;
 /// From Settings, after it wrote settings.txt.
 pub const RELOAD: u32 = WM_APP + 4;
+/// The helper thread knows where the text cursor is.
+pub const CARET: u32 = WM_APP + 5;
 /// Save and close, from Setup and tests.
 pub const QUIT: u32 = WM_APP + 6;
 
 /// One-shot timer that writes the files, so the listener never does.
 pub const SAVE_TIMER: usize = 1;
+/// One-shot timer: no answer about the text cursor.
+pub const CARET_TIMER: usize = 2;
 
 pub struct App {
     pub typing: Typing,
@@ -94,6 +98,7 @@ pub fn changed() {
         (mode, draw, mode == Mode::Avro(0) && a.typing.config().suggest, save)
     });
     hook::watch_mouse(mode != Mode::English);
+    list::update();
     if draw {
         bar::redraw();
         tray::show();

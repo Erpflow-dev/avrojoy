@@ -99,8 +99,14 @@ fn paint(dc: HDC, size: i32, mode: Mode) {
     let (letter, colour) = draw::badge(mode);
     let all = Rect { left: 0, top: 0, right: size, bottom: size };
     draw::fill(dc, all, colour);
-    let px = if mode == Mode::English { size * 11 / 16 } else { size * 14 / 16 };
-    draw::with_font(dc, px, true, || draw::text(dc, letter, all, 0xFFFFFF, true));
+    // The sign of the Bijoy letter goes high above the line, so that letter is smaller and lower.
+    let (px, lower) = match mode {
+        Mode::English => (size * 11 / 16, 0),
+        Mode::Avro(_) => (size * 14 / 16, 0),
+        Mode::Bijoy(_) => (size * 11 / 16, size / 8),
+    };
+    let r = Rect { top: lower, bottom: size + lower, ..all };
+    draw::with_font(dc, px, true, || draw::text(dc, letter, r, 0xFFFFFF, true));
 }
 
 /// A message from the icon. A key press on it arrives as a right click, so everything works without a mouse.

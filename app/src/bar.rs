@@ -4,7 +4,7 @@
 use crate::draw::{self, Icon, Look, scaled};
 use crate::place::{Rect, pull_back};
 use crate::win::{self, with};
-use crate::{hook, tray};
+use crate::{hook, list, tray};
 use avrojoy_text::typing::{Mode, mode_name};
 use std::cell::Cell;
 use std::ptr::{null, null_mut};
@@ -287,6 +287,7 @@ unsafe extern "system" fn proc(hwnd: HWND, msg: u32, wp: WPARAM, lp: LPARAM) -> 
         win::CHANGED => win::changed(),
         win::TRAY => tray::message(lp as u32),
         win::SHOW => show(),
+        win::CARET => list::answered(false),
         win::RELOAD => win::reload(),
         win::QUIT => {
             unsafe { DestroyWindow(hwnd) };
@@ -318,6 +319,7 @@ unsafe extern "system" fn proc(hwnd: HWND, msg: u32, wp: WPARAM, lp: LPARAM) -> 
             unsafe { KillTimer(hwnd, win::SAVE_TIMER) };
             win::save_files();
         }
+        WM_TIMER if wp == win::CARET_TIMER => list::answered(true),
         // Windows can drop the key listener during sleep.
         WM_POWERBROADCAST => {
             if matches!(wp as u32, PBT_APMRESUMEAUTOMATIC | PBT_APMRESUMESUSPEND) {

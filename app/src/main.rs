@@ -2,9 +2,11 @@
 #![windows_subsystem = "windows"]
 
 mod bar;
+mod caret;
 mod draw;
 mod files;
 mod hook;
+mod list;
 mod place;
 mod tray;
 mod win;

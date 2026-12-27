@@ -260,6 +260,41 @@ fn types_into_a_real_text_box() {
     t.quit();
 }
 
+#[test]
+#[ignore = "types on the real keyboard for some seconds"]
+fn list_shows_under_the_cursor() {
+    let mut t = Live::start("list", "shown=0\ntold=1\n");
+    let shown = || unsafe { IsWindowVisible(find("AvrojoyList")) } != 0;
+    assert!(unsafe { IsWindowVisible(find("AvrojoyBar")) } == 0, "it works with a hidden bar");
+    t.keys(&[F12]);
+    t.text("sikkha");
+    wait("the list", 3.0, shown);
+    let (mut list, mut cursor) = (RECT::default(), POINT::default());
+    unsafe {
+        let mut info = GUITHREADINFO { cbSize: size_of::<GUITHREADINFO>() as u32, ..Default::default() };
+        GetGUIThreadInfo(0, &mut info);
+        cursor.y = info.rcCaret.bottom;
+        ClientToScreen(t.edit, &mut cursor);
+        GetWindowRect(find("AvrojoyList"), &mut list);
+    }
+    assert!((0..=10).contains(&(list.top - cursor.y)), "the list is at {}, the cursor ends at {}", list.top, cursor.y);
+    let first = t.shown();
+    for _ in 0..20 {
+        t.keys(&[VK_DOWN]);
+        if t.shown() == "শিক্ষা" {
+            break;
+        }
+    }
+    assert_ne!(first, "শিক্ষা");
+    assert_eq!(t.shown(), "শিক্ষা");
+    t.text(" ");
+    wait("the list to close", 1.0, || !shown());
+    t.expect("শিক্ষা ");
+    let choices = t.dir.join("Avrojoy/choices.txt");
+    wait("the pick to be saved", 3.0, || std::fs::read_to_string(&choices).unwrap_or_default().contains("শিক্ষা"));
+    t.quit();
+}
+
 /// Clicks every part of the bar; the text cursor must stay in the text box.
 #[test]
 #[ignore = "types on the real keyboard for some seconds"]
