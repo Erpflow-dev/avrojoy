@@ -829,7 +829,19 @@ public final class Check extends Instrumentation {
             touch(start, MotionEvent.ACTION_DOWN, input);
             touch(start, MotionEvent.ACTION_UP, input);
         }
-        until("the keyboard shows", () -> Box.now != null && Box.now.typing() && keyboard() != null);
+        Supplier<Boolean> shows = () -> Box.now != null && Box.now.typing() && keyboard() != null;
+        for (int i = 0; i < 50 && !shows.get(); i++) SystemClock.sleep(50);
+        if (!shows.get() && Box.now != null && Box.now.web == null) {
+            // Android 17 now and then loses its own request for the keyboard after our "ime reset". A person taps the box.
+            say("       no keyboard came by itself, tapped the box");
+            int[] at = new int[2];
+            Box.now.text.getLocationOnScreen(at);
+            Rect text = new Rect(at[0], at[1], at[0] + Box.now.text.getWidth(), at[1] + Box.now.text.getHeight());
+            long start = SystemClock.uptimeMillis();
+            touch(start, MotionEvent.ACTION_DOWN, text);
+            touch(start, MotionEvent.ACTION_UP, text);
+        }
+        until("the keyboard shows", shows);
         SystemClock.sleep(300); // it slides in
         for (int i = 0; mode != null && i < 3 && find(keyboard(), "Space, " + mode) == null; i++) {
             tap("Next keyboard");
