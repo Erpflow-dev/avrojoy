@@ -82,6 +82,17 @@ impl Picker {
         rows
     }
 
+    /// The fonts in the list that can be ticked.
+    fn listed(&self) -> Vec<usize> {
+        [Kind::Unicode, Kind::Bijoy].into_iter().flat_map(|kind| self.shown(kind)).filter(|&i| !self.have[i]).collect()
+    }
+
+    fn tick_listed(&mut self, on: bool) {
+        for i in self.listed() {
+            self.ticks[i] = on;
+        }
+    }
+
     /// Adds the chosen fonts on a helper thread, so that the window stays alive.
     pub fn start(&mut self) {
         let (rows, pack, job) = (self.chosen_rows(), self.pack.clone(), self.job.clone());
@@ -105,6 +116,13 @@ impl Picker {
             let label = ui.label("Search");
             let text_box = ui.add(egui::TextEdit::singleline(&mut self.search).desired_width(NAME)).labelled_by(label.id);
             super::ring(ui, &text_box);
+            let listed = self.listed();
+            let ticked = listed.iter().filter(|&&i| self.ticks[i]).count();
+            let mut all = ticked == listed.len();
+            let some = ticked > 0 && !all;
+            if !listed.is_empty() && ui.add(egui::Checkbox::new(&mut all, "Select all").indeterminate(some)).changed() {
+                self.tick_listed(all);
+            }
         });
         // None is a heading.
         let mut rows = Vec::new();
@@ -263,6 +281,42 @@ mod tests {
         let mut p = Picker::new(pack(&[("unicode", "Segoe UI"), ("unicode", "Test Nikosh")]));
         p.tick(&["Segoe UI", "Test Nikosh"]);
         assert_eq!(names(&p), ["Test Nikosh"]);
+    }
+
+    #[test]
+    fn select_all_takes_what_the_list_shows() {
+        let all = [&[("unicode", "Segoe UI")][..], &ALL].concat(); // the first one is in every Windows
+        let mut p = Picker::new(pack(&all));
+        p.tick_listed(true);
+        assert_eq!(names(&p).len(), 5);
+        assert_eq!(p.listed().len(), 5);
+        p.search = "nik".into();
+        p.tick_listed(false);
+        assert_eq!(names(&p), ["TestSutonnyMJ", "test apona", "TestAtraiMJ"]);
+        p.search.clear();
+        p.tick_listed(false);
+        assert!(names(&p).is_empty());
+    }
+
+    #[test]
+    fn a_click_on_select_all() {
+        let mut p = Picker::new(pack(&ALL));
+        let ctx = egui::Context::default();
+        let mut frame = |events: Vec<egui::Event>| {
+            let mut changed = false;
+            let mut out = ctx.run_ui(egui::RawInput { events, ..Default::default() }, |ui| changed = p.ui(ui));
+            out.textures_delta.clear(); // nothing is drawn here
+            let at = out.shapes.iter().find_map(|s| match &s.shape {
+                egui::Shape::Text(t) if t.galley.text() == "Select all" => Some(t.pos + vec2(4.0, 4.0)),
+                _ => None,
+            });
+            (changed, at.unwrap(), p.chosen().len())
+        };
+        let (_, pos, _) = frame(vec![]);
+        let button = |pressed| egui::Event::PointerButton { pos, button: egui::PointerButton::Primary, pressed, modifiers: Default::default() };
+        let mut click = || [vec![egui::Event::PointerMoved(pos), button(true)], vec![button(false)]].map(&mut frame)[1];
+        assert_eq!(click(), (true, pos, 5));
+        assert_eq!(click(), (true, pos, 0));
     }
 
     #[test]
