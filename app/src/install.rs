@@ -151,7 +151,11 @@ fn replace(p: &Places, names: &[&str], write: impl Fn(&str, &Path) -> Result<()>
         (p.close)(false);
         for name in names {
             let [file, new, old] = paths(name);
-            gone(&old)?;
+            // Word may still use the one before. Windows deletes no such file, but gives it another name.
+            // shortcut: room for two in use, enough for one Word that stays open through any number of updates
+            let older = old.with_extension("older");
+            let _ = gone(&older);
+            gone(&old).or_else(|e| if old.is_file() { std::fs::rename(&old, &older) } else { Err(e) })?;
             // Windows allows this for a program that runs.
             let there = file.exists();
             if there {
@@ -281,7 +285,7 @@ fn shortcut(program: &Path, link: &Path) -> Result<()> {
 /// Removes everything except the settings and the fonts. True: this very program is still there, because it
 /// runs. `remove_self` takes it away.
 pub fn uninstall(p: &Places) -> std::result::Result<bool, String> {
-    let all = |name: &str| [p.app.join(name), p.app.join(name).with_extension("old"), p.app.join(name).with_extension("new")];
+    let all = |name: &str| ["", "old", "older", "new"].map(|end| if end.is_empty() { p.app.join(name) } else { p.app.join(name).with_extension(end) });
     let word: Vec<PathBuf> = WORD.into_iter().chain([WORD_BY_HAND]).flat_map(all).collect();
     // First a look at all of them: Windows opens no file for writing that a program has loaded.
     let in_use = |file: &PathBuf| file.exists() && File::options().write(true).open(file).is_err();
@@ -559,6 +563,28 @@ mod tests {
             }
         }
         panic!("the program is still there");
+    }
+
+    #[test]
+    fn updates_again_while_word_stays_open() {
+        let pc = Pc::new("twice");
+        let choice = Choice { word: true, ..NOTHING };
+        pc.install(b"one", choice).unwrap();
+        let buttons = pc.places.app.join("avrojoy_word64.dll");
+        // Word opens the file like this: nobody may delete it, but it may get another name.
+        let exe = std::env::current_exe().unwrap();
+        fs::copy(exe, &buttons).unwrap();
+        let word = unsafe { LoadLibraryExW(win::wide(&buttons.display().to_string()).as_ptr(), std::ptr::null_mut(), DONT_RESOLVE_DLL_REFERENCES) };
+        assert!(!word.is_null());
+        for program in [b"two", b"six"] {
+            assert_eq!(pc.install(program, choice).map(|done| done.1), Ok(Vec::new()));
+            assert_eq!(pc.read("avrojoy_word64.dll"), Some([program, &b" 64"[..]].concat()));
+        }
+        assert!(uninstall(&pc.places).is_err(), "Word still uses it");
+        unsafe { FreeLibrary(word) };
+        pc.install(b"end", choice).unwrap();
+        assert_eq!(pc.names().len(), 5, "nothing old is left: {:?}", pc.names());
+        assert_eq!((uninstall(&pc.places), pc.places.app.exists()), (Ok(false), false));
     }
 
     #[test]
