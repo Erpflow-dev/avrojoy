@@ -43,13 +43,12 @@ pub fn open() {
 }
 
 /// Why this shortcut cannot be used.
-pub fn problem(shortcuts: &[Shortcut; 3], i: usize) -> Option<&'static str> {
-    let s = shortcuts[i];
-    if (0..3).any(|other| other != i && shortcuts[other] == s) {
+pub fn problem(t: &Config, i: usize) -> Option<&'static str> {
+    if files::taken(t, i) {
         return Some("Another keyboard already uses this shortcut");
     }
     // The same rule as when the file is read.
-    files::parse_shortcut(&shortcut_text(&s)).is_none().then_some("Add Ctrl or Alt, or this key can no longer be typed")
+    files::parse_shortcut(&shortcut_text(&t.shortcuts[i])).is_none().then_some("Add Ctrl or Alt, or this key can no longer be typed")
 }
 
 impl eframe::App for Window {
@@ -132,7 +131,7 @@ impl Window {
                     });
                 });
             });
-            if let Some(p) = problem(&t.shortcuts, i) {
+            if let Some(p) = problem(t, i) {
                 ui.colored_label(ui.visuals().error_fg_color, format!("Not saved. {p}."));
             }
         }
@@ -194,7 +193,7 @@ impl Window {
     /// Writes a change at once and tells the bar. A shortcut with a problem waits.
     fn save(&mut self) {
         let mut new = self.now.clone();
-        if (0..3).any(|i| problem(&new.typing.shortcuts, i).is_some()) {
+        if (0..3).any(|i| problem(&new.typing, i).is_some()) {
             new.typing.shortcuts = self.saved.typing.shortcuts;
         }
         if new == self.saved {
@@ -271,11 +270,14 @@ mod tests {
     #[test]
     fn shortcut_problems() {
         let good = Config::default().shortcuts;
+        let problem = |shortcuts: &[Shortcut; 3], i| problem(&Config { bijoy: true, shortcuts: *shortcuts, ..Config::default() }, i);
         assert_eq!([0, 1, 2].map(|i| problem(&good, i)), [None; 3]);
 
         let twice = [good[1], good[1], good[2]];
         let used = Some("Another keyboard already uses this shortcut");
         assert_eq!([0, 1, 2].map(|i| problem(&twice, i)), [used, used, None]);
+        let avro_only = Config { bijoy: false, shortcuts: twice, ..Config::default() };
+        assert_eq!([0, 1, 2].map(|i| super::problem(&avro_only, i)), [None; 3], "nobody can see the other shortcut");
 
         for (ctrl, shift) in [(false, false), (false, true)] {
             let bare = [good[0], Shortcut { ctrl, shift, alt: false, vk: 'B' as u32 }, good[2]];

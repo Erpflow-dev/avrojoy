@@ -30,6 +30,8 @@ pub struct Avro {
     /// Fixed layouts: recent text typed (Avro keeps 100 characters) and the vowel-forming flag.
     fixed: Vec<char>,
     vowel: bool,
+    /// `fixed` began right after Space, Enter or Tab.
+    after_space: bool,
 }
 
 /// How many characters to erase and what to type so `old` becomes `new`.
@@ -141,6 +143,7 @@ impl Avro {
         self.clear();
         self.fixed.clear();
         self.vowel = false;
+        self.after_space = false;
     }
 
     /// Suggestions for the word and the picked one.
@@ -212,22 +215,24 @@ impl Avro {
         if matches!(vk, SPACE | ENTER | TAB) {
             self.fixed.clear();
             self.vowel = true;
+            self.after_space = true;
             return false;
         }
         if vk == BACK {
-            if self.fixed.len() > 1 {
-                self.fixed.pop();
-                out.push(Action::Backspace);
-                return true;
+            if self.fixed.pop().is_none() {
+                self.after_space = false; // it erases the space itself
             }
-            self.fixed.clear();
-            return false;
+            self.vowel = self.fixed.last().map_or(self.after_space, |c| layout::starts_vowel(*c));
+            if self.fixed.is_empty() {
+                return false;
+            }
+            out.push(Action::Backspace);
+            return true;
         }
         let numpad = (0x60..=0x6F).contains(&vk);
         let text = if numpad && (!NUMPAD_BANGLA || caps) { None } else { l.text(vk, layout_shift(vk, shift, caps), altgr) };
         let Some(text) = text else {
-            self.fixed.clear();
-            self.vowel = false;
+            self.forget();
             return false;
         };
         let old = self.fixed.clone();
@@ -235,6 +240,7 @@ impl Avro {
         replace(&old, &self.fixed, out);
         let extra = self.fixed.len().saturating_sub(100);
         self.fixed.drain(..extra);
+        self.after_space &= extra == 0;
         true
     }
 }

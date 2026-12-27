@@ -6,6 +6,7 @@ use avrojoy_text::typing::{Config, Mode};
 use std::collections::HashMap;
 use std::io::Write;
 use std::path::{Path, PathBuf};
+use std::sync::Mutex;
 
 #[derive(Clone, Copy, PartialEq, Debug, Default)]
 pub enum Theme {
@@ -55,6 +56,12 @@ fn set(to: &mut bool, value: &str) {
     }
 }
 
+/// Another keyboard that is on has the same shortcut as keyboard `i`.
+pub fn taken(t: &Config, i: usize) -> bool {
+    let on = [t.avro, t.bijoy, t.bijoy];
+    on[i] && (0..3).any(|other| other != i && on[other] && t.shortcuts[other] == t.shortcuts[i])
+}
+
 pub fn parse_settings(text: &str) -> Settings {
     let mut s = Settings::default();
     let d = Config::default();
@@ -78,8 +85,7 @@ pub fn parse_settings(text: &str) -> Settings {
     if !t.avro && !t.bijoy {
         (t.avro, t.bijoy) = (d.avro, d.bijoy);
     }
-    let [a, b, c] = t.shortcuts;
-    if a == b || b == c || a == c {
+    if (0..3).any(|i| taken(t, i)) {
         t.shortcuts = d.shortcuts;
     }
     s
@@ -213,9 +219,65 @@ pub fn write(name: &str, text: &str) -> std::io::Result<()> {
     write_in(&dir()?, name, text)
 }
 
+/// Texts that still have to be written, oldest first.
+static WAITING: Mutex<Vec<(PathBuf, &str, String)>> = Mutex::new(Vec::new());
+/// One writer at a time, so the newest text lands last.
+static WRITING: Mutex<()> = Mutex::new(());
+
+fn save_in(dir: PathBuf, name: &'static str, text: String) {
+    WAITING.lock().unwrap().push((dir, name, text));
+    let _ = std::thread::Builder::new().spawn(finish_saving);
+}
+
+/// Writes on a helper thread: while the bar's own thread waits for a slow disk, so does every key.
+/// Nothing to tell the person when it fails: the only loss is a remembered place or pick.
+pub fn save(name: &'static str, text: String) {
+    if let Ok(dir) = dir() {
+        save_in(dir, name, text);
+    }
+}
+
+/// Writes what is still waiting, after a writer that is busy.
+pub fn finish_saving() {
+    let _one = WRITING.lock().unwrap();
+    let all = std::mem::take(&mut *WAITING.lock().unwrap());
+    for (dir, name, text) in all {
+        let _ = write_in(&dir, name, &text);
+    }
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn shortcut_of_a_keyboard_that_is_off_is_free() {
+        let avro = |text| parse_settings(text).typing.shortcuts[0];
+        let b = parse_shortcut("Ctrl+Alt+B").unwrap();
+        assert_eq!(avro("bijoy=0\nkey_avro=Ctrl+Alt+B\n"), b);
+        if Config::default().bijoy {
+            assert_eq!(avro("key_avro=Ctrl+Alt+B\n"), Config::default().shortcuts[0], "Bijoy Classic has it");
+        }
+    }
+
+    #[test]
+    fn saving_never_waits_for_the_disk() {
+        let dir = std::env::temp_dir().join(format!("avrojoy-save-{}", std::process::id()));
+        let slow_disk = WRITING.lock().unwrap();
+        let (done, wait) = std::sync::mpsc::channel();
+        let d = dir.clone();
+        std::thread::spawn(move || {
+            save_in(d.clone(), "a.txt", "old".into());
+            save_in(d, "a.txt", "new".into());
+            done.send(()).unwrap();
+        });
+        let quick = wait.recv_timeout(std::time::Duration::from_secs(1)).is_ok();
+        drop(slow_disk);
+        assert!(quick, "it waited for the disk");
+        finish_saving();
+        assert_eq!(read_in(&dir, "a.txt"), "new");
+        std::fs::remove_dir_all(&dir).unwrap();
+    }
 
     #[test]
     fn settings_round_trip() {

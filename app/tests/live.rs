@@ -3,8 +3,8 @@
 //! Do not touch the keyboard or mouse meanwhile. A test stops as soon as its window loses the keyboard.
 #![cfg(windows)]
 
-use std::path::PathBuf;
-use std::process::{Child, Command};
+use std::path::{Path, PathBuf};
+use std::process::{Child, Command, ExitStatus};
 use std::ptr::{null, null_mut};
 use std::sync::atomic::{AtomicBool, Ordering::Relaxed};
 use std::time::{Duration, Instant};
@@ -55,13 +55,73 @@ fn pump(ms: u64) {
     }
 }
 
-fn send_input(input: INPUT) {
-    assert_eq!(unsafe { SendInput(1, &input, size_of::<INPUT>() as i32) }, 1);
+/// False when Windows refuses, as on the lock screen.
+fn try_input(input: INPUT) -> bool {
+    unsafe { SendInput(1, &input, size_of::<INPUT>() as i32) == 1 }
 }
 
-fn key_input(vk: u16, flags: u32) -> INPUT {
+fn key_input(vk: u16, up: bool) -> INPUT {
+    let extended = matches!(vk, VK_RMENU | VK_RCONTROL | VK_UP | VK_DOWN | VK_LEFT | VK_RIGHT | VK_HOME | VK_END);
+    let flags = if up { KEYEVENTF_KEYUP } else { 0 } | if extended { KEYEVENTF_EXTENDEDKEY } else { 0 };
     let ki = KEYBDINPUT { wVk: vk, dwFlags: flags, ..Default::default() };
     INPUT { r#type: INPUT_KEYBOARD, Anonymous: INPUT_0 { ki } }
+}
+
+/// A real left click at this place of the screen, only if `window` is there.
+fn click_at(p: POINT, window: HWND) {
+    unsafe { SetCursorPos(p.x, p.y) };
+    pump(50);
+    assert!(unsafe { WindowFromPoint(p) } == window, "something covers the place to click");
+    for flags in [MOUSEEVENTF_LEFTDOWN, MOUSEEVENTF_LEFTUP] {
+        let mi = MOUSEINPUT { dwFlags: flags, ..Default::default() };
+        assert!(try_input(INPUT { r#type: INPUT_MOUSE, Anonymous: INPUT_0 { mi } }), "Windows refuses the click");
+        pump(50);
+    }
+}
+
+/// A started program that never outlives its test.
+struct Running(Child);
+
+impl Running {
+    fn start(dir: &Path, role: Option<&str>) -> Running {
+        Running(Command::new(env!("CARGO_BIN_EXE_avrojoy")).args(role).env("APPDATA", dir).spawn().unwrap())
+    }
+
+    fn ended(&mut self) -> Option<ExitStatus> {
+        self.0.try_wait().unwrap()
+    }
+}
+
+impl Drop for Running {
+    fn drop(&mut self) {
+        let _ = self.0.kill();
+        let _ = self.0.wait();
+    }
+}
+
+/// A settings folder of its own, gone after the test.
+struct Folder(PathBuf);
+
+impl Folder {
+    fn new(name: &str) -> Folder {
+        let dir = std::env::temp_dir().join(format!("avrojoy-{name}-{}", std::process::id()));
+        std::fs::create_dir_all(dir.join("Avrojoy")).unwrap();
+        Folder(dir)
+    }
+
+    fn write(&self, name: &str, text: &str) {
+        std::fs::write(self.0.join("Avrojoy").join(name), text).unwrap();
+    }
+
+    fn read(&self, name: &str) -> String {
+        std::fs::read_to_string(self.0.join("Avrojoy").join(name)).unwrap_or_default()
+    }
+}
+
+impl Drop for Folder {
+    fn drop(&mut self) {
+        let _ = std::fs::remove_dir_all(&self.0);
+    }
 }
 
 unsafe extern "system" fn window_proc(hwnd: HWND, msg: u32, wp: WPARAM, lp: LPARAM) -> LRESULT {
@@ -74,27 +134,34 @@ unsafe extern "system" fn window_proc(hwnd: HWND, msg: u32, wp: WPARAM, lp: LPAR
 
 /// A running Avrojoy with its own settings folder, and a window with a text box to type into.
 struct Live {
-    child: Child,
-    dir: PathBuf,
+    child: Running, // ends before its folder goes
+    dir: Folder,
     window: HWND,
     edit: HWND,
     mouse: POINT,
     /// Milliseconds after every key.
     pause: u64,
+    /// Keys that are down now, and Caps Lock turned on by the test.
+    down: Vec<u16>,
+    caps: bool,
 }
 
 impl Live {
     fn start(name: &str, state: &str) -> Live {
+        Live::start_with(name, state, "")
+    }
+
+    fn start_with(name: &str, state: &str, settings: &str) -> Live {
         unsafe { SetProcessDPIAware() };
         let list = Command::new("tasklist").output().expect("tasklist runs").stdout;
         let list = String::from_utf8_lossy(&list).to_lowercase();
         for other in ["avrojoy.exe", "avro keyboard.exe", "bijoybayanno.exe", "bijoyrust.exe", "bijoy_rust.exe", "avro-lite.exe"] {
             assert!(!list.contains(other), "close {other} first: two keyboards would fight over the same keys");
         }
-        let dir = std::env::temp_dir().join(format!("avrojoy-live-{name}-{}", std::process::id()));
-        std::fs::create_dir_all(dir.join("Avrojoy")).unwrap();
-        std::fs::write(dir.join("Avrojoy/state.txt"), state).unwrap();
-        let child = avrojoy(&dir);
+        let dir = Folder::new(name);
+        dir.write("state.txt", state);
+        dir.write("settings.txt", settings);
+        let child = Running::start(&dir.0, None);
 
         let mut mouse = POINT::default();
         let (window, edit) = unsafe {
@@ -110,7 +177,7 @@ impl Live {
             let edit = CreateWindowExW(0, wide("EDIT").as_ptr(), null(), style, 0, 0, r.right, r.bottom, window, null_mut(), null_mut(), null());
             (window, edit)
         };
-        let mut live = Live { child, dir, window, edit, mouse, pause: 15 };
+        let mut live = Live { child, dir, window, edit, mouse, pause: 15, down: Vec::new(), caps: false };
         pump(100);
         live.click(250, 120); // a real click makes our window the active one
         wait("the test window to become active", 3.0, || unsafe { GetForegroundWindow() } == window);
@@ -124,14 +191,18 @@ impl Live {
     /// Never type into somebody else's window.
     fn check(&mut self) {
         assert!(unsafe { GetForegroundWindow() } == self.window, "the test window lost the keyboard, stopped");
-        assert!(self.child.try_wait().unwrap().is_none(), "Avrojoy ended by itself");
+        assert!(self.child.ended().is_none(), "Avrojoy ended by itself");
     }
 
     fn send(&mut self, vk: u16, up: bool) {
         self.check();
-        let extended = matches!(vk, VK_RMENU | VK_RCONTROL | VK_UP | VK_DOWN | VK_LEFT | VK_RIGHT | VK_HOME | VK_END);
-        let up = if up { KEYEVENTF_KEYUP } else { 0 };
-        send_input(key_input(vk, up | if extended { KEYEVENTF_EXTENDEDKEY } else { 0 }));
+        assert!(try_input(key_input(vk, up)), "Windows refuses the key");
+        if up {
+            self.down.retain(|&k| k != vk);
+        } else {
+            self.down.push(vk);
+            self.caps ^= vk == VK_CAPITAL;
+        }
         pump(self.pause);
     }
 
@@ -151,17 +222,8 @@ impl Live {
     /// A real left click in the text box.
     fn click(&mut self, x: i32, y: i32) {
         let mut p = POINT { x, y };
-        unsafe {
-            ClientToScreen(self.edit, &mut p);
-            SetCursorPos(p.x, p.y);
-        }
-        pump(30);
-        assert!(unsafe { WindowFromPoint(p) } == self.edit, "something covers the test window");
-        for flags in [MOUSEEVENTF_LEFTDOWN, MOUSEEVENTF_LEFTUP] {
-            let mi = MOUSEINPUT { dwFlags: flags, ..Default::default() };
-            send_input(INPUT { r#type: INPUT_MOUSE, Anonymous: INPUT_0 { mi } });
-            pump(30);
-        }
+        unsafe { ClientToScreen(self.edit, &mut p) };
+        click_at(p, self.edit);
     }
 
     fn shown(&self) -> String {
@@ -184,26 +246,30 @@ impl Live {
 
     fn quit(mut self) {
         unsafe { PostMessageW(find("AvrojoyBar"), QUIT, 0, 0) };
-        wait("Avrojoy to close", 3.0, || self.child.try_wait().unwrap().is_some());
-        assert!(self.child.wait().unwrap().success());
+        wait("Avrojoy to close", 3.0, || self.child.ended().is_some_and(|code| code.success()));
     }
 }
 
 impl Drop for Live {
     fn drop(&mut self) {
-        // Leave no key down, whatever happened.
-        for vk in [VK_LCONTROL, VK_LMENU, VK_RMENU, VK_LSHIFT] {
-            if unsafe { GetAsyncKeyState(vk as i32) } < 0 {
-                send_input(key_input(vk, KEYEVENTF_KEYUP));
+        // Leave no key down and Caps Lock as it was. Windows may refuse for a while, as during a question
+        // for administrator rights.
+        let mut last: Vec<INPUT> = self.down.iter().rev().map(|&vk| key_input(vk, true)).collect();
+        if self.caps {
+            last.extend([key_input(VK_CAPITAL, false), key_input(VK_CAPITAL, true)]);
+        }
+        for input in last {
+            for _ in 0..50 {
+                if try_input(input) {
+                    break;
+                }
+                std::thread::sleep(Duration::from_millis(100));
             }
         }
-        let _ = self.child.kill();
-        let _ = self.child.wait();
         unsafe {
             SetCursorPos(self.mouse.x, self.mouse.y);
             DestroyWindow(self.window);
         }
-        let _ = std::fs::remove_dir_all(&self.dir);
     }
 }
 
@@ -229,34 +295,40 @@ fn types_into_a_real_text_box() {
     t.text("o");
     t.expect("অ");
 
-    t.keys(&CLASSIC);
-    t.text("gfdm");
-    t.expect("Avwg");
-    t.keys(&UNICODE);
-    t.text("gfdm");
-    t.expect("আমি");
-
     // The old bug: letters at the new place were erased.
-    t.keys(&CLASSIC);
-    t.text("jg");
-    let before = t.shown();
-    t.click(1, 3); // the start of the box
-    t.text("j");
-    t.expect(&format!("K{before}"));
-
-    // Waking up installs the listener again, and must not double the letters.
+    let click_away = |t: &mut Live| {
+        t.text("k");
+        t.click(1, 3); // the start of the box
+        t.text("h");
+        t.expect("হক");
+    };
+    click_away(&mut t);
+    // Waking up installs the listeners again, and must not double the letters.
     unsafe { PostMessageW(find("AvrojoyBar"), WM_POWERBROADCAST, PBT_APMRESUMEAUTOMATIC as usize, 0) };
     pump(200);
-    t.keys(&[F12]);
-    t.text("k");
-    t.expect("ক");
-    let state = t.dir.join("Avrojoy/state.txt");
-    wait("the state to be saved", 4.0, || std::fs::read_to_string(&state).unwrap_or_default().contains("last=avro 0"));
+    click_away(&mut t);
+
+    if avrojoy_text::typing::Config::default().bijoy {
+        t.keys(&CLASSIC);
+        t.text("gfdm");
+        t.expect("Avwg");
+        t.keys(&UNICODE);
+        t.text("gfdm");
+        t.expect("আমি");
+        t.text("gf dj");
+        t.keys(&[VK_BACK]);
+        t.keys(&[VK_BACK]);
+        t.text("gf");
+        t.expect("আ আ");
+        t.keys(&[F12]);
+    }
+    wait("the state to be saved", 4.0, || t.dir.read("state.txt").contains("last=avro 0"));
     t.quit();
 
-    let mut t = Live::start("rightalt", "last=avro 2\nlast_avro=2\n"); // National
-    t.keys(&[F12]);
+    let mut t = Live::start_with("rightalt", "last=avro 2\nlast_avro=2\n", "key_avro=Alt+Z\n"); // National
     MENU_KEY.store(false, Relaxed);
+    t.keys(&[VK_LMENU, 0x5A]);
+    assert!(!MENU_KEY.load(Relaxed), "a shortcut with Alt must not open the menu");
     t.keys(&[VK_RMENU, 0x34]);
     assert!(!MENU_KEY.load(Relaxed), "the program must not see the Alt key");
     t.expect("৳");
@@ -293,8 +365,7 @@ fn list_shows_under_the_cursor() {
     t.text(" ");
     wait("the list to close", 1.0, || !shown());
     t.expect("শিক্ষা ");
-    let choices = t.dir.join("Avrojoy/choices.txt");
-    wait("the pick to be saved", 3.0, || std::fs::read_to_string(&choices).unwrap_or_default().contains("শিক্ষা"));
+    wait("the pick to be saved", 3.0, || t.dir.read("choices.txt").contains("শিক্ষা"));
     t.quit();
 }
 
@@ -308,7 +379,7 @@ fn types_fast_and_stays_small() {
     for _ in 0..50 {
         t.text("ami banglay gan gai ");
     }
-    let id = t.child.id();
+    let id = t.child.0.id();
     let ask = format!("(Get-CimInstance Win32_PerfRawData_PerfProc_Process -Filter 'IDProcess={id}').WorkingSetPrivate");
     let out = Command::new("powershell").args(["-NoProfile", "-Command", &ask]).output().unwrap().stdout;
     let mb = String::from_utf8_lossy(&out).trim().parse::<f64>().unwrap() / 1024.0 / 1024.0;
@@ -330,13 +401,8 @@ fn bar_never_takes_the_cursor() {
     // Parts are 36, 136, 28, 32 and 32 wide.
     let x = |at: i32| r.left + at * w / 264;
     let press = |at: i32| {
-        unsafe { SetCursorPos(x(at), y) };
-        pump(50);
-        for flags in [MOUSEEVENTF_LEFTDOWN, MOUSEEVENTF_LEFTUP] {
-            let mi = MOUSEINPUT { dwFlags: flags, ..Default::default() };
-            send_input(INPUT { r#type: INPUT_MOUSE, Anonymous: INPUT_0 { mi } });
-            pump(100);
-        }
+        click_at(POINT { x: x(at), y }, bar);
+        pump(100);
         unsafe { assert!(GetForegroundWindow() == t.window && GetFocus() == t.edit, "the bar took the cursor at {at}") };
     };
     press(18); // the letter: Bangla
@@ -345,6 +411,17 @@ fn bar_never_takes_the_cursor() {
     wait("the menu to open", 2.0, || unsafe { IsWindowVisible(find("#32768")) } != 0);
     t.keys(&[VK_ESCAPE]);
     wait("Esc to close the menu", 2.0, || unsafe { IsWindowVisible(find("#32768")) } == 0);
+    // The button went down on the bar, but went up where the bar could not see it.
+    unsafe {
+        PostMessageW(bar, WM_LBUTTONDOWN, 1, (100 * w / 264) as isize | 8 << 16);
+        pump(100);
+        SetCursorPos(x(100), y - 60);
+    }
+    pump(200);
+    let mut now = RECT::default();
+    unsafe { GetWindowRect(bar, &mut now) };
+    assert_eq!((now.left, now.top), (r.left, r.top), "the bar must not stick to the mouse");
+    unsafe { PostMessageW(bar, WM_LBUTTONUP, 0, -1) };
     t.text("k");
     t.expect("ক");
     t.quit();
@@ -352,17 +429,16 @@ fn bar_never_takes_the_cursor() {
 
 /// Avrojoy in English, for the tests that do not type and may run while someone works.
 struct Quiet {
-    child: Child,
-    dir: PathBuf,
+    child: Running,
+    dir: Folder,
 }
 
 impl Quiet {
     fn start(name: &str) -> Quiet {
         unsafe { SetProcessDPIAware() };
         assert!(find("AvrojoyBar").is_null(), "close Avrojoy first");
-        let dir = std::env::temp_dir().join(format!("avrojoy-quiet-{name}-{}", std::process::id()));
-        std::fs::create_dir_all(dir.join("Avrojoy")).unwrap();
-        let mut q = Quiet { child: avrojoy(&dir), dir };
+        let dir = Folder::new(name);
+        let mut q = Quiet { child: Running::start(&dir.0, None), dir };
         q.ready();
         q
     }
@@ -370,29 +446,13 @@ impl Quiet {
     fn ready(&mut self) {
         wait("Avrojoy to start", 5.0, || !find("AvrojoyBar").is_null());
         pump(300);
-        assert!(self.child.try_wait().unwrap().is_none(), "Avrojoy ended by itself");
+        assert!(self.child.ended().is_none(), "Avrojoy ended by itself");
     }
 
     fn quit(&mut self) {
         unsafe { PostMessageW(find("AvrojoyBar"), QUIT, 0, 0) };
-        wait("Avrojoy to close", 3.0, || self.child.try_wait().unwrap().is_some_and(|code| code.success()));
+        wait("Avrojoy to close", 3.0, || self.child.ended().is_some_and(|code| code.success()));
     }
-
-    fn state(&self) -> String {
-        std::fs::read_to_string(self.dir.join("Avrojoy/state.txt")).unwrap_or_default()
-    }
-}
-
-impl Drop for Quiet {
-    fn drop(&mut self) {
-        let _ = self.child.kill();
-        let _ = self.child.wait();
-        let _ = std::fs::remove_dir_all(&self.dir);
-    }
-}
-
-fn avrojoy(dir: &std::path::Path) -> Child {
-    Command::new(env!("CARGO_BIN_EXE_avrojoy")).env("APPDATA", dir).spawn().unwrap()
 }
 
 #[test]
@@ -401,8 +461,8 @@ fn starts_once_and_closes() {
     let mut q = Quiet::start("once");
     q.quit();
     // Two starts at the same moment, as after an impatient double click.
-    let mut both = [avrojoy(&q.dir), avrojoy(&q.dir)];
-    let mut ended = || both.iter_mut().filter_map(|c| c.try_wait().unwrap()).filter(|code| code.success()).count();
+    let mut both = [Running::start(&q.dir.0, None), Running::start(&q.dir.0, None)];
+    let mut ended = || both.iter_mut().filter_map(Running::ended).filter(ExitStatus::success).count();
     wait("one of the two to end", 5.0, || ended() == 1);
     pump(300);
     assert_eq!(ended(), 1, "exactly one keeps running");
@@ -425,14 +485,14 @@ fn hides_and_comes_back() {
     assert!(visible());
     click_hide();
     wait("the bar to hide", 2.0, || !visible());
-    wait("the state file", 2.0, || q.state().contains("shown=0") && q.state().contains("told=1"));
-    let mut second = avrojoy(&q.dir);
+    wait("the state file", 2.0, || ["shown=0", "told=1"].iter().all(|s| q.dir.read("state.txt").contains(s)));
+    let mut second = Running::start(&q.dir.0, None);
     wait("a second start to show the bar", 5.0, visible);
-    wait("the second copy to end", 3.0, || second.try_wait().unwrap().is_some());
+    wait("the second copy to end", 3.0, || second.ended().is_some());
     click_hide();
     wait("the bar to hide again", 2.0, || !visible());
     q.quit();
-    q.child = avrojoy(&q.dir);
+    q.child = Running::start(&q.dir.0, None);
     q.ready();
     assert!(!visible(), "a hidden bar stays hidden at the next start");
     q.quit();
@@ -443,22 +503,20 @@ fn hides_and_comes_back() {
 #[test]
 #[ignore = "opens the Settings window for a moment"]
 fn settings_opens_once_and_leaves_the_clipboard() {
-    let dir = std::env::temp_dir().join(format!("avrojoy-settings-{}", std::process::id()));
-    std::fs::create_dir_all(dir.join("Avrojoy")).unwrap();
-    let open = || Command::new(env!("CARGO_BIN_EXE_avrojoy")).arg("--settings").env("APPDATA", &dir).spawn().unwrap();
+    let dir = Folder::new("settings");
+    let open = || Running::start(&dir.0, Some("--settings"));
     let window = || unsafe { FindWindowW(null(), wide("Avrojoy Settings").as_ptr()) };
     let copies = unsafe { GetClipboardSequenceNumber() };
     let mut first = open();
     wait("the window", 10.0, || !window().is_null() && unsafe { !GetPropW(window(), wide("AvrojoyWindow").as_ptr()).is_null() });
     pump(1500); // some rounds of drawing
     let mut second = open();
-    wait("the second start to end", 5.0, || second.try_wait().unwrap().is_some());
-    assert!(first.try_wait().unwrap().is_none(), "the first window stays");
+    wait("the second start to end", 5.0, || second.ended().is_some());
+    assert!(first.ended().is_none(), "the first window stays");
     unsafe { PostMessageW(window(), WM_CLOSE, 0, 0) };
-    wait("the process to end with its window", 5.0, || first.try_wait().unwrap().is_some_and(|code| code.success()));
+    wait("the process to end with its window", 5.0, || first.ended().is_some_and(|code| code.success()));
     assert_eq!(copies, unsafe { GetClipboardSequenceNumber() }, "the clipboard was changed");
-    assert!(!dir.join("Avrojoy/settings.txt").exists(), "nothing was changed, so nothing is saved");
-    std::fs::remove_dir_all(&dir).unwrap();
+    assert!(!dir.0.join("Avrojoy/settings.txt").exists(), "nothing was changed, so nothing is saved");
 }
 
 #[test]

@@ -4,7 +4,7 @@
 use crate::draw::{self, Icon, Look, scaled};
 use crate::place::{Rect, pull_back};
 use crate::win::{self, with};
-use crate::{hook, list, tray};
+use crate::{files, hook, list, tray};
 use avrojoy_text::typing::{Mode, mode_name};
 use std::cell::Cell;
 use std::ptr::{null, null_mut};
@@ -238,7 +238,7 @@ fn cursor() -> (i32, i32) {
     (p.x, p.y)
 }
 
-fn mouse(hwnd: HWND, msg: u32, lp: LPARAM) {
+fn mouse(hwnd: HWND, msg: u32, wp: WPARAM, lp: LPARAM) {
     let mut m = MOUSE.get();
     let part = part_at(lp as i16 as i32, (lp >> 16) as i16 as i32, draw::dpi(hwnd));
     match msg {
@@ -248,6 +248,9 @@ fn mouse(hwnd: HWND, msg: u32, lp: LPARAM) {
             unsafe { SetCapture(hwnd) };
         }
         WM_MOUSEMOVE => {
+            if wp & 1 == 0 {
+                (m.pressed, m.dragging) = (None, false); // the left button went up somewhere else
+            }
             if m.over != part {
                 m.over = part;
                 redraw();
@@ -299,7 +302,7 @@ unsafe extern "system" fn proc(hwnd: HWND, msg: u32, wp: WPARAM, lp: LPARAM) -> 
         }
         WM_ERASEBKGND => return 1,
         WM_MOUSEACTIVATE => return MA_NOACTIVATE as LRESULT,
-        WM_LBUTTONDOWN | WM_MOUSEMOVE | WM_LBUTTONUP => mouse(hwnd, msg, lp),
+        WM_LBUTTONDOWN | WM_MOUSEMOVE | WM_LBUTTONUP => mouse(hwnd, msg, wp, lp),
         WM_MOUSELEAVE => {
             MOUSE.set(Mouse { over: None, ..MOUSE.get() });
             redraw();
@@ -327,11 +330,15 @@ unsafe extern "system" fn proc(hwnd: HWND, msg: u32, wp: WPARAM, lp: LPARAM) -> 
             }
             return 1;
         }
-        WM_ENDSESSION if wp != 0 => win::save_files(),
+        WM_ENDSESSION if wp != 0 => {
+            win::save_files();
+            files::finish_saving();
+        }
         WM_DESTROY => {
             hook::remove();
             tray::remove();
             win::save_files();
+            files::finish_saving();
             unsafe { PostQuitMessage(0) };
         }
         _ if msg == TASKBAR.get() => tray::show(),

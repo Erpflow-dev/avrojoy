@@ -70,6 +70,9 @@ fn through_accessibility(window: isize) -> windows::core::Result<Rect> {
     let (mut x, mut y, mut w, mut h) = (0, 0, 0, 0);
     unsafe {
         AccessibleObjectFromWindow(com::HWND(window as _), OBJID_CARET as u32, &IAccessible::IID, &mut found)?;
+        if found.is_null() {
+            return Err(com::E_FAIL.into()); // a program that says yes and gives nothing
+        }
         let caret = IAccessible::from_raw(found);
         caret.accLocation(&mut x, &mut y, &mut w, &mut h, &0i32.into())?;
     }

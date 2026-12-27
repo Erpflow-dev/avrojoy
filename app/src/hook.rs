@@ -26,19 +26,36 @@ thread_local! {
     static MENU: Cell<bool> = const { Cell::new(false) };
 }
 
-/// Starts listening, again if needed. Windows silently drops a listener that once answered too late.
-pub fn install() {
+/// Puts a new listener in the place of the old one. False when Windows refuses; then the old one stays.
+fn renew(place: &'static std::thread::LocalKey<Cell<HHOOK>>, kind: WINDOWS_HOOK_ID, listener: HOOKPROC) -> bool {
     unsafe {
-        let old = KEYS.replace(SetWindowsHookExW(WH_KEYBOARD_LL, Some(on_key), GetModuleHandleW(std::ptr::null()), 0));
+        let new = SetWindowsHookExW(kind, listener, GetModuleHandleW(std::ptr::null()), 0);
+        if new.is_null() {
+            return false;
+        }
+        let old = place.replace(new);
         if !old.is_null() {
             UnhookWindowsHookEx(old);
         }
+        true
+    }
+}
+
+/// Starts listening, again if needed. Windows silently drops a listener that once answered too late.
+/// False when it cannot listen to the keyboard.
+pub fn install() -> bool {
+    let keys = renew(&KEYS, WH_KEYBOARD_LL, Some(on_key));
+    if !MOUSE.get().is_null() {
+        renew(&MOUSE, WH_MOUSE_LL, Some(on_mouse));
+    }
+    unsafe {
         if FRONT.get().is_null() {
             let flags = WINEVENT_OUTOFCONTEXT | WINEVENT_SKIPOWNPROCESS;
             LAST.set(program_in_front().map_or(null_mut(), |w| w as HWND));
             FRONT.set(SetWinEventHook(EVENT_SYSTEM_FOREGROUND, EVENT_SYSTEM_FOREGROUND, null_mut(), Some(on_front), 0, 0, flags));
         }
     }
+    keys
 }
 
 pub fn remove() {
@@ -61,7 +78,7 @@ pub fn watch_mouse(on: bool) {
     let on = on || MENU.get();
     unsafe {
         if on && MOUSE.get().is_null() {
-            MOUSE.set(SetWindowsHookExW(WH_MOUSE_LL, Some(on_mouse), GetModuleHandleW(std::ptr::null()), 0));
+            renew(&MOUSE, WH_MOUSE_LL, Some(on_mouse));
         } else if !on && !MOUSE.get().is_null() {
             UnhookWindowsHookEx(MOUSE.replace(null_mut()));
         }
@@ -82,9 +99,12 @@ fn class(hwnd: HWND) -> String {
     String::from_utf16_lossy(&name[..n.max(0) as usize])
 }
 
-/// After a click on the tray icon: the keyboard goes back to where the person was typing.
+/// After a click on the tray icon: the keyboard goes back to where the person was typing, unless
+/// they have gone to another program already.
 pub fn give_back() {
-    unsafe { SetForegroundWindow(LAST.get()) };
+    if program_in_front().is_none() {
+        unsafe { SetForegroundWindow(LAST.get()) };
+    }
 }
 
 pub fn program_in_front() -> Option<isize> {
@@ -186,6 +206,7 @@ unsafe extern "system" fn on_mouse(code: i32, wp: WPARAM, lp: LPARAM) -> LRESULT
 unsafe extern "system" fn on_front(_: HWINEVENTHOOK, _: u32, hwnd: HWND, _: i32, _: i32, _: u32, _: u32) {
     if let Front::Program(w) = front(hwnd) {
         LAST.set(hwnd);
+        install(); // Windows may have dropped the listeners during a freeze or sleep
         with(|a| a.typing.window(w));
         win::post(CHANGED);
     }
@@ -219,6 +240,10 @@ pub fn send(actions: &[Action]) {
                 put(vk, 0, KEYEVENTF_EXTENDEDKEY | KEYEVENTF_KEYUP);
                 shifts.iter().for_each(|&vk| put(vk, 0, 0));
             }
+            Action::Mask => {
+                put(0xE8, 0, 0); // no key has this number
+                put(0xE8, 0, KEYEVENTF_KEYUP);
+            }
             Action::WithAlt(vk) => {
                 put(VK_RMENU, 0, KEYEVENTF_EXTENDEDKEY);
                 put(*vk as u16, 0, 0);
@@ -229,5 +254,29 @@ pub fn send(actions: &[Action]) {
     }
     if !v.is_empty() {
         unsafe { SendInput(v.len() as u32, v.as_ptr(), size_of::<INPUT>() as i32) };
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    /// Windows drops a slow listener without a word, so both must be new after waking up.
+    #[test]
+    #[ignore = "listens to the real keyboard and mouse for a moment"]
+    fn both_listeners_are_renewed() {
+        install();
+        watch_mouse(true);
+        let old = (KEYS.get(), MOUSE.get());
+        install();
+        let new = (KEYS.get(), MOUSE.get());
+        remove();
+        assert!(!old.0.is_null() && !old.1.is_null());
+        assert_ne!(old.0, new.0, "keyboard");
+        assert_ne!(old.1, new.1, "mouse");
+        assert!(KEYS.get().is_null() && MOUSE.get().is_null());
+        install();
+        assert!(MOUSE.get().is_null(), "the mouse is not listened to in English");
+        remove();
     }
 }

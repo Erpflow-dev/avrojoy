@@ -116,10 +116,9 @@ pub fn save_files() {
         let choices = a.typing.take_picked().then(|| files::format_choices(a.typing.choices()));
         (files::format_state(&a.state), choices)
     });
-    // Nothing to tell the person: the only loss is a remembered place or pick.
-    let _ = files::write("state.txt", &state);
+    files::save("state.txt", state);
     if let Some(choices) = choices {
-        let _ = files::write("choices.txt", &choices);
+        files::save("choices.txt", choices);
     }
 }
 
@@ -180,7 +179,9 @@ pub fn run() {
 
     BAR.store(bar::create() as isize, Relaxed);
     bar::start();
-    hook::install();
+    if !hook::install() {
+        message("Windows does not let Avrojoy listen to the keyboard, so it cannot type Bangla. Restart the computer and try again.");
+    }
     changed();
     tray::warn_about_others();
     let mut msg = MSG::default();

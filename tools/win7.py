@@ -57,6 +57,8 @@ def imports(data):
 
 
 def main():
+    if len(sys.argv) < 2:
+        sys.exit(__doc__)
     bad = False
     for path in sys.argv[1:]:
         with open(path, "rb") as f:

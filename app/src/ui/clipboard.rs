@@ -3,6 +3,7 @@
 
 use eframe::egui::{self, Event, OutputCommand};
 use std::ptr::null_mut;
+use windows_sys::Win32::Foundation::GlobalFree;
 use windows_sys::Win32::System::DataExchange::*;
 use windows_sys::Win32::System::Memory::{GMEM_MOVEABLE, GlobalAlloc, GlobalLock, GlobalSize, GlobalUnlock};
 
@@ -77,7 +78,10 @@ pub fn set(text: &str) -> bool {
         if !p.is_null() {
             p.copy_from_nonoverlapping(text.as_ptr(), text.len());
             GlobalUnlock(memory);
-            done = !SetClipboardData(UNICODE, memory).is_null(); // the memory is Windows' now
+            done = !SetClipboardData(UNICODE, memory).is_null();
+        }
+        if !done && !memory.is_null() {
+            GlobalFree(memory); // else the memory is Windows' now
         }
         CloseClipboard();
         done

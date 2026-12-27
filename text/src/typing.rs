@@ -191,8 +191,8 @@ impl Typing {
             if self.windows.len() > 100 {
                 self.windows.remove(0); // shortcut: keeps the newest 100 windows, raise it if someone uses more
             }
-            let mode = self.windows.iter().find(|(w, _)| *w == window).map_or(Mode::English, |(_, m)| *m);
-            self.set_mode(mode);
+            let mode = self.windows.iter().find(|(w, _)| *w == window).map(|(_, m)| *m);
+            self.set_mode(mode.filter(|m| self.installed(*m)).unwrap_or(Mode::English));
         }
         self.window = window;
     }
@@ -245,8 +245,9 @@ impl Typing {
     /// One key going down. True = hide it from the program; `out` is what to type instead.
     pub fn press(&mut self, vk: u32, m: Mods, out: &mut Vec<Action>) -> bool {
         if vk == RIGHT_ALT && self.right_alt_layout().is_some() {
-            self.alt_hidden = true;
-            return true;
+            // If the program saw it go down, before a change of keyboard, it must also see it go up.
+            self.alt_hidden |= !m.ralt;
+            return self.alt_hidden;
         }
         if is_modifier(vk) {
             return false;
@@ -257,6 +258,9 @@ impl Typing {
         if let Some(mode) = self.shortcut(vk, m) {
             self.held = Some(vk);
             self.set_mode(mode);
+            if m.lalt {
+                out.push(Action::Mask);
+            }
             return true;
         }
         if self.mode == Mode::English {
@@ -279,10 +283,10 @@ impl Typing {
             Mode::Avro(i) => self.avro.fixed_key(vk, m.shift, m.caps, altgr, &layout::all()[i - 1], out),
             Mode::Bijoy(_) => self.bijoy.as_mut().is_some_and(|e| e.key(vk, m.shift, out).is_some()),
         };
-        // The engines follow Space and Backspace themselves, and Avro also Enter and Tab. Any other key
-        // that goes to the program may move the cursor or type something we don't know about.
+        // Avro follows Space, Backspace, Enter and Tab itself. Bijoy does not notice that Backspace took its
+        // sign away. Any other key may move the cursor or type something we don't know about.
         let avro = matches!(self.mode, Mode::Avro(_));
-        if !used && !matches!(vk, 0x20 | 0x08) && !(avro && matches!(vk, 0x0D | 0x09)) {
+        if !used && !(avro && matches!(vk, 0x20 | 0x08 | 0x0D | 0x09)) {
             self.forget();
         }
         if self.alt_hidden && !used && !matches!(vk, 0x20 | 0x0D | 0x08) {
@@ -343,13 +347,19 @@ mod tests {
         (hide, out)
     }
 
-    /// Types lowercase letters and spaces into a simulated text box.
+    /// Types lowercase letters, spaces and Backspace (`\u{8}`) into a simulated text box.
     fn screen(t: &mut Typing, keys: &str) -> String {
-        let (mut text, mut caret) = (Vec::new(), 0usize);
+        screen_after("", t, keys)
+    }
+
+    /// The same, behind text that is already in the document.
+    fn screen_after(before: &str, t: &mut Typing, keys: &str) -> String {
+        let mut text: Vec<char> = before.chars().collect();
+        let mut caret = text.len();
         for c in keys.chars() {
             let (hide, mut acts) = press(t, c.to_ascii_uppercase() as u32, mods());
             if !hide {
-                acts.push(Action::Text(c.into()));
+                acts.push(if c == '\u{8}' { Action::Backspace } else { Action::Text(c.into()) });
             }
             for a in acts {
                 match a {
@@ -463,7 +473,8 @@ mod tests {
         for from in typing(Config::default()).modes() {
             for &(vk, m, to) in keys.iter().filter(|k| cfg!(bijoy) || k.2 == Mode::Avro(0)) {
                 let mut t = started(from);
-                assert_eq!(press(&mut t, vk, m), (true, vec![]));
+                let mask = if m.lalt { vec![Action::Mask] } else { vec![] };
+                assert_eq!(press(&mut t, vk, m), (true, mask));
                 let same = matches!((from, to), (Mode::Avro(_), Mode::Avro(_))) || from == to;
                 assert_eq!(t.mode(), if same { Mode::English } else { to }, "{from:?} -> {to:?}");
             }
@@ -486,6 +497,33 @@ mod tests {
         ] {
             let mut t = started(Mode::English);
             assert_eq!(press(&mut t, 0x42, m).0, hit);
+        }
+    }
+
+    /// The program sees Alt go down and up, but not the letter. Alone, that opens its menu.
+    #[test]
+    fn alt_shortcut_opens_no_menu() {
+        let alt_z = Shortcut { alt: true, vk: 0x5A, ..Default::default() };
+        let mut t = typing(Config { shortcuts: [alt_z, Default::default(), Default::default()], ..Config::default() });
+        assert_eq!(press(&mut t, 0x5A, Mods { lalt: true, ..mods() }), (true, vec![Action::Mask]));
+        assert_eq!(t.mode(), Mode::Avro(0));
+        assert_eq!(press(&mut t, 0x5A, Mods { lalt: true, ..mods() }), (true, vec![]), "once is enough while it is held");
+    }
+
+    #[test]
+    #[cfg(bijoy)]
+    fn backspace_in_bijoy_erases_one_letter() {
+        for (keys, want) in [("dj\u{8}\u{8}gf", "আমার আ"), ("dj\u{8}gk", "আমার ক্ত"), ("cj\u{8}\u{8}gf", "আমার আ"), ("cf", "আমার ো")] {
+            assert_eq!(screen_after("আমার ", &mut started(Mode::Bijoy(1)), keys), want, "{keys:?}");
+        }
+        assert_eq!(screen(&mut started(Mode::Bijoy(1)), "dj gf"), "কি আ");
+    }
+
+    /// Probhat: `a` is া after a consonant and আ at the start of a word, also after a correction.
+    #[test]
+    fn vowels_after_backspace() {
+        for (keys, want) in [("ki\u{8}a", "কা"), (" k\u{8}a", " আ"), ("k \u{8}a", "কা"), (" ka\u{8}\u{8}a", " আ")] {
+            assert_eq!(screen(&mut started(Mode::Avro(1)), keys), want, "{keys:?}");
         }
     }
 
@@ -553,6 +591,33 @@ mod tests {
         press(&mut t, RIGHT_ALT, mods());
         t.window(2); // its release may have gone elsewhere
         assert_eq!(press(&mut t, 0x34, mods()).1, [text("৪")]);
+    }
+
+    /// Right Alt went down in English, so the program knows it. It must also see it go up.
+    #[test]
+    fn right_alt_never_sticks() {
+        let mut t = started(Mode::English);
+        assert!(!press(&mut t, RIGHT_ALT, mods()).0);
+        t.set_mode(Mode::Avro(2)); // a click on the bar
+        let held = Mods { ralt: true, ..mods() };
+        assert!(!press(&mut t, RIGHT_ALT, held).0, "Windows repeats a held key");
+        assert!(!t.release(RIGHT_ALT), "the program must see it go up");
+        assert!(press(&mut t, RIGHT_ALT, mods()).0);
+        assert!(t.release(RIGHT_ALT));
+    }
+
+    /// A window that remembers a keyboard which is no longer installed.
+    #[test]
+    fn removed_keyboard_gives_english() {
+        let both = Config { per_window: true, ..Config::default() };
+        let mut t = typing(both.clone());
+        t.window(1);
+        t.set_mode(*t.modes().last().unwrap());
+        t.window(2);
+        t.configure(Config { avro: cfg!(bijoy), bijoy: false, ..both });
+        t.set_mode(t.modes().get(1).copied().unwrap_or(Mode::English));
+        t.window(1);
+        assert_eq!(t.mode(), Mode::English);
     }
 
     #[test]

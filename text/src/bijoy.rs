@@ -56,6 +56,8 @@ pub enum Action {
     Right,
     /// Right Alt was hidden from the program, so send this key together with Alt.
     WithAlt(u32),
+    /// A key without a meaning. After it, Alt going up does not open the program's menu.
+    Mask,
 }
 
 fn unescape(s: &str) -> String {
@@ -230,7 +232,7 @@ impl Engine {
             } else {
                 self.reque(&text);
             }
-            out.push(Action::Text(text));
+            out.push(Action::Text(text.clone()));
             if self.delay_timer > 0 {
                 self.delay_timer -= 1;
             }
@@ -249,6 +251,11 @@ impl Engine {
                 if let Some(rep) = self.layouts[li].juks.get(&seq).cloned() {
                     if self.delay_timer == 5 {
                         n -= 1; // the delayed sign was never typed, so one less to erase
+                    }
+                    if self.delay_key && self.delay_timer == 4 && seq == format!("{}{text}", self.delay_out) {
+                        n -= 1; // the same for two signs without a letter between them
+                        self.last_delay_out.clear();
+                        self.delay_out.clear();
                     }
                     if self.delay_timer == 3 {
                         self.last_delay_out.clear();

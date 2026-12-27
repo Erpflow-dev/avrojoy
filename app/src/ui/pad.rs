@@ -59,7 +59,8 @@ fn box_of(ui: &mut Ui, id: &str, height: f32, add: impl FnOnce(&mut Ui, egui::Ve
 
 impl Pad {
     fn buttons(&mut self, ui: &mut Ui) {
-        if ui.button("Copy Bangla").clicked() {
+        // An empty text would wipe what the person copied before.
+        if ui.add_enabled(!self.bangla.trim().is_empty(), egui::Button::new("Copy Bangla")).clicked() {
             ui.ctx().copy_text(self.bangla.clone());
             self.said = "Copied.";
         }
@@ -81,5 +82,34 @@ impl Pad {
             let letters = self.bangla.chars().filter(|c| !c.is_whitespace()).count();
             ui.label(RichText::new(format!("{words} words, {letters} letters")).small().weak());
         });
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use egui::{Event, OutputCommand, PointerButton, RawInput, Rect, pos2};
+
+    /// Clicks where "Copy Bangla" is and tells what was copied.
+    fn click_copy(english: &str) -> (Vec<OutputCommand>, &'static str) {
+        let settings = files::parse_settings("");
+        let mut pad = Pad { english: english.into(), bangla: convert_text(english, true), settings, said: "" };
+        let ctx = egui::Context::default();
+        let at = pos2(30.0, 12.0);
+        let button = |pressed| Event::PointerButton { pos: at, button: PointerButton::Primary, pressed, modifiers: Default::default() };
+        let mut copied = Vec::new();
+        for events in [vec![], vec![Event::PointerMoved(at)], vec![button(true)], vec![button(false)]] {
+            let input = RawInput { screen_rect: Some(Rect::from_min_size(pos2(0.0, 0.0), vec2(560.0, 60.0))), events, ..Default::default() };
+            let mut out = ctx.run_ui(input, |ui| drop(ui.horizontal(|ui| pad.buttons(ui))));
+            out.textures_delta.clear();
+            copied.append(&mut out.platform_output.commands);
+        }
+        (copied, pad.said)
+    }
+
+    #[test]
+    fn an_empty_pad_leaves_the_clipboard_alone() {
+        assert_eq!(click_copy("ami"), (vec![OutputCommand::CopyText("আমি".into())], "Copied."));
+        assert_eq!(click_copy(""), (vec![], ""));
     }
 }

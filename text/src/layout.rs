@@ -141,7 +141,7 @@ fn kar_for_reorder(c: char) -> bool {
 }
 
 /// After these characters a kar becomes a full vowel (vowel forming "dead key" is on).
-fn starts_vowel(c: char) -> bool {
+pub fn starts_vowel(c: char) -> bool {
     c.is_ascii_graphic()
         || matches!(c, '\u{9e6}'..='\u{9ef}' | '\u{985}'..='\u{994}' | '\u{9be}'..='\u{9cc}' | '\u{9e0}'..='\u{9e3}' | '\u{982}' | '\u{983}' | '\u{9ce}' | '\u{964}' | '\u{9f3}' | '\u{9d7}' | '\u{9f2}' | '\u{9f4}'..='\u{9f9}')
 }
