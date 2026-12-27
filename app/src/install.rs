@@ -81,10 +81,15 @@ pub fn word_is_here() -> bool {
     [HKEY_LOCAL_MACHINE, HKEY_CURRENT_USER].iter().any(|root| reg::text(*root, key, "").is_some())
 }
 
+/// Which version is newer?
+pub fn compare(a: &str, b: &str) -> Ordering {
+    let numbers = |version: &str| version.split('.').map(|n| n.parse().unwrap_or(0)).collect::<Vec<u32>>();
+    numbers(a).cmp(&numbers(b))
+}
+
 /// What the button of Setup says.
 pub fn button(installed: Option<&str>, own: &str) -> String {
-    let numbers = |version: &str| version.split('.').map(|n| n.parse().unwrap_or(0)).collect::<Vec<u32>>();
-    match installed.map(|v| numbers(v).cmp(&numbers(own))) {
+    match installed.map(|v| compare(v, own)) {
         None => "Install".to_string(),
         Some(Ordering::Equal) => "Reinstall".to_string(),
         Some(Ordering::Less) => "Update".to_string(),

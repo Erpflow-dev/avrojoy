@@ -28,7 +28,8 @@ their owner.
 - Suggest words while you type.
 - Install only the Bangla fonts you need.
 - Convert documents between Bijoy text and Unicode, keeping size, bold, colour and tables.
-- Stay small, fast and offline. Nothing you type leaves your computer.
+- Stay small and fast. Nothing you type leaves your computer. Avrojoy uses the internet only when you press
+  "Check for updates" in Settings.
 
 ## Systems
 
@@ -79,7 +80,8 @@ python tools/build.py
 That makes `target/setup/AvrojoySetup.exe`, and `AvrojoySetup-Windows7.exe` for older or 32-bit Windows.
 
 - The file is not signed, so Windows may warn about an unknown publisher.
-- `AvrojoySetup.exe --quiet` installs without a window. To remove Avrojoy, use Installed apps in Windows.
+- `AvrojoySetup.exe --quiet` installs without a window. To update or uninstall Avrojoy, open its Settings. Installed apps in Windows
+  can uninstall it too.
 - On Windows 7, 8 and Windows 10 before version 1809, Windows asks for an administrator when fonts are added.
 - In it are 19 free Bangla fonts, unchanged: AdorshoLipi, AponaLohit, Bangla, BenSen, BenSenHandwriting, Ekushey Lohit,
   Jamrul, Kalpurush, Mitra Mono, Mukti, MuktiNarrow, Nikosh (five of them), Sagar, Siyam Rupali and SolaimanLipi. Whose they are

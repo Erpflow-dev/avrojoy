@@ -1,28 +1,48 @@
-//! The Settings window: Keyboards, Typing, Fonts, Layouts. Every change is saved at once.
+//! The Settings window. Every change is saved at once.
 
 use super::picker::{Job, Picker};
 use super::{arg, bangla, dress};
 use crate::files::{self, Settings, Theme, shortcut_text};
 use crate::install::{self, start_with_windows, starts_with_windows};
 use crate::pack::Pack;
+use crate::update::{self, Newer};
 use crate::win;
 use avrojoy_text::bijoy::{self, Shortcut};
 use avrojoy_text::layout::{self, KEY_ROWS, key_code};
 use avrojoy_text::typing::Config;
-use eframe::egui::{self, Button, RichText, Ui, vec2};
+use eframe::egui::{self, Button, RichText, Ui, ViewportCommand, vec2};
 use std::path::PathBuf;
+use std::process::Command;
+use std::sync::Arc;
+use std::sync::atomic::{AtomicU64, Ordering};
+use std::sync::mpsc::{Receiver, channel};
+use std::time::Duration;
 use windows_sys::Win32::System::Registry::HKEY_CURRENT_USER;
 use windows_sys::Win32::UI::WindowsAndMessaging::PostMessageW;
 
-const PAGES: [&str; 4] = ["Keyboards", "Typing", "Fonts", "Layouts"];
+const PAGES: [&str; 6] = ["Keyboards", "Typing", "Fonts", "Layouts", "Microsoft Word", "Update, uninstall"];
+
+enum Update {
+    Idle,
+    /// A helper thread sends what comes next. `of`: how long the file is, 0 while it only asks.
+    Working { next: Receiver<Update>, done: Arc<AtomicU64>, of: u64 },
+    Newest,
+    Found(Newer),
+    /// The new Setup file is on this PC.
+    Here(PathBuf),
+    Failed(String),
+}
 
 struct Window {
     page: usize,
     now: Settings,
     saved: Settings,
     start: bool,
+    /// Is this the copy that Setup installed?
+    installed: bool,
     /// The buttons in Word. None: no Word on this PC, or this copy is not installed.
     word: Option<bool>,
+    update: Update,
     error: Option<String>,
     /// 0-4 = Avro's fixed layouts, then Bijoy.
     layout: usize,
@@ -33,6 +53,7 @@ struct Window {
 }
 
 pub fn open() {
+    update::clean();
     let saved = files::parse_settings(&files::read("settings.txt"));
     let number = |name: &str| arg(name).and_then(|v| v.parse().ok()).unwrap_or(0);
     super::run(
@@ -43,7 +64,9 @@ pub fn open() {
             now: saved.clone(),
             saved,
             start: starts_with_windows(HKEY_CURRENT_USER, &own_path()),
+            installed: is_installed(),
             word: word_buttons(),
+            update: Update::Idle,
             error: None,
             layout: number("--layout"),
             bijoy: bijoy::builtin_layouts().pop(), // the last one is Unicode
@@ -57,10 +80,12 @@ fn own_path() -> PathBuf {
     std::env::current_exe().unwrap_or_default()
 }
 
+fn is_installed() -> bool {
+    own_path().parent() == Some(&install::places().app)
+}
+
 fn word_buttons() -> Option<bool> {
-    let places = install::places();
-    let ours = own_path().parent() == Some(&places.app) && install::word_is_here();
-    ours.then(|| install::found(&places).1.word)
+    (is_installed() && install::word_is_here()).then(|| install::found(&install::places()).1.word)
 }
 
 /// Why this shortcut cannot be used.
@@ -78,6 +103,7 @@ impl eframe::App for Window {
         if matches!(&self.fonts, Some(Ok(picker)) if matches!(picker.state(), Job::Working { .. })) {
             super::stay_open(ctx);
         }
+        self.next_step(ctx);
     }
 
     fn ui(&mut self, ui: &mut Ui, _: &mut eframe::Frame) {
@@ -103,7 +129,9 @@ impl eframe::App for Window {
             egui::ScrollArea::vertical().auto_shrink(false).show(ui, |ui| match self.page {
                 0 => self.keyboards(ui),
                 1 => self.typing(ui),
-                _ => self.layouts(ui),
+                3 => self.layouts(ui),
+                4 => self.word(ui),
+                _ => self.program(ui),
             });
         });
         self.save();
@@ -180,12 +208,6 @@ impl Window {
             self.error = start_with_windows(HKEY_CURRENT_USER, &own_path(), self.start).err().map(|e| e.to_string());
             self.start = starts_with_windows(HKEY_CURRENT_USER, &own_path());
         }
-        if let Some(word) = &mut self.word
-            && tick(ui, word, "Buttons in Microsoft Word", "If Word is open, close it and start it again to see the change.")
-        {
-            self.error = install::word_buttons(&install::places(), *word).err();
-            self.word = word_buttons();
-        }
         part(ui, "Colours");
         for (theme, name) in [(Theme::Auto, "Same as Windows"), (Theme::Light, "Light"), (Theme::Dark, "Dark")] {
             ui.radio_value(&mut self.now.theme, theme, name);
@@ -253,6 +275,85 @@ impl Window {
         }
     }
 
+    fn word(&mut self, ui: &mut Ui) {
+        title(ui, "Microsoft Word");
+        let Some(word) = &mut self.word else {
+            ui.label(if self.installed { "Microsoft Word is not on this PC." } else { "Install Avrojoy with its Setup file first." });
+            return;
+        };
+        let more = "A tab that turns Bijoy writing into Unicode and back, and finds missing fonts. If Word is open, close it and start it again to see the change.";
+        if tick(ui, word, "Buttons in Microsoft Word", more) {
+            self.error = install::word_buttons(&install::places(), *word).err();
+            self.word = word_buttons();
+        }
+    }
+
+    fn program(&mut self, ui: &mut Ui) {
+        title(ui, "Update, uninstall");
+        ui.label(format!("This is Avrojoy {}.", install::VERSION));
+        part(ui, "Update");
+        let mut start = None;
+        match &self.update {
+            Update::Working { done, of, .. } if *of > 0 => {
+                let (done, mb) = (done.load(Ordering::Relaxed), |bytes: u64| bytes as f64 / 1e6);
+                ui.add(egui::ProgressBar::new(done as f32 / *of as f32).text(format!("{:.1} of {:.1} MB", mb(done), mb(*of))));
+            }
+            Update::Working { .. } | Update::Here(_) => drop(ui.spinner()),
+            Update::Found(new) if Config::default().bijoy => {
+                // The one on GitHub would take the Bijoy keyboard away.
+                ui.label(format!("Avrojoy {} is on GitHub, but without the Bijoy keyboard. To keep Bijoy, run a new Setup file that has it.", new.version));
+            }
+            Update::Found(new) => {
+                ui.label(format!("Avrojoy {} is available. Your settings and fonts stay.", new.version));
+                if ui.button("Update now").clicked() {
+                    start = Some(new.clone());
+                }
+            }
+            now => {
+                if ui.button("Check for updates").clicked() {
+                    self.update = helper(0, |_| match update::look(install::VERSION) {
+                        Ok(None) => Update::Newest,
+                        Ok(Some(new)) => Update::Found(new),
+                        Err(e) => Update::Failed(e),
+                    });
+                } else if let Update::Newest = now {
+                    ui.label("You have the newest version.");
+                } else if let Update::Failed(e) = now {
+                    ui.colored_label(ui.visuals().error_fg_color, e);
+                }
+            }
+        }
+        if let Some(new) = start {
+            self.update = helper(new.size, move |done| update::fetch(&new, done).map_or_else(Update::Failed, Update::Here));
+        }
+        ui.label(RichText::new("Avrojoy uses the internet only for this, and only when you press the button.").small().weak());
+        if self.installed {
+            part(ui, "Uninstall");
+            if ui.button("Uninstall Avrojoy").clicked() {
+                // It asks first, and closes this window.
+                self.error = Command::new(own_path()).arg("--uninstall").spawn().err().map(|e| e.to_string());
+            }
+            ui.label(RichText::new("You are asked first. Your settings are kept.").small().weak());
+        }
+    }
+
+    /// After asking or getting the file. Also while the window is minimised.
+    fn next_step(&mut self, ctx: &egui::Context) {
+        let Update::Working { next, .. } = &self.update else { return };
+        ctx.request_repaint_after(Duration::from_millis(100));
+        let Ok(next) = next.try_recv() else { return };
+        self.update = match next {
+            Update::Here(file) => match Command::new(&file).spawn() {
+                Ok(_) => {
+                    ctx.send_viewport_cmd(ViewportCommand::Close); // Setup goes on
+                    Update::Here(file)
+                }
+                Err(e) => Update::Failed(format!("The new Setup file does not start: {e}")),
+            },
+            next => next,
+        };
+    }
+
     /// Writes a change at once and tells the bar. A shortcut with a problem waits.
     fn save(&mut self) {
         let mut new = self.now.clone();
@@ -270,6 +371,13 @@ impl Window {
             Err(e) => self.error = Some(e.to_string()),
         }
     }
+}
+
+fn helper(of: u64, work: impl FnOnce(&AtomicU64) -> Update + Send + 'static) -> Update {
+    let ((send, next), done) = (channel(), Arc::new(AtomicU64::new(0)));
+    let count = done.clone();
+    std::thread::spawn(move || drop(send.send(work(&count))));
+    Update::Working { next, done, of }
 }
 
 fn key_picture(ui: &mut Ui, label: char, normal: &str, shift: &str) {
@@ -295,6 +403,65 @@ mod tests {
     use super::*;
     use crate::files::parse_shortcut;
     use avrojoy_text::typing::Config;
+
+    fn window() -> Window {
+        let saved = Settings::default();
+        Window {
+            page: 0,
+            now: saved.clone(),
+            saved,
+            start: false,
+            installed: true,
+            word: Some(false),
+            update: Update::Idle,
+            error: None,
+            layout: 0,
+            bijoy: None,
+            fonts: None,
+            adding: false,
+        }
+    }
+
+    /// Everything that is written on a page.
+    fn written(page: impl FnOnce(&mut Ui)) -> String {
+        let mut page = Some(page);
+        let mut out = egui::Context::default().run_ui(egui::RawInput::default(), |ui| {
+            if let Some(page) = page.take() {
+                page(ui)
+            }
+        });
+        out.textures_delta.clear(); // nothing is drawn here
+        let texts = out.shapes.iter().filter_map(|s| if let egui::Shape::Text(t) = &s.shape { Some(t.galley.text()) } else { None });
+        texts.collect::<Vec<_>>().join("\n")
+    }
+
+    #[test]
+    fn word_buttons_have_their_page() {
+        let mut w = window();
+        assert!(written(|ui| w.word(ui)).contains("Buttons in Microsoft Word"));
+        w.word = None;
+        assert!(written(|ui| w.word(ui)).contains("Microsoft Word is not on this PC"));
+        w.installed = false;
+        assert!(written(|ui| w.word(ui)).contains("Setup"));
+    }
+
+    #[test]
+    fn update_and_uninstall_have_their_page() {
+        let mut w = window();
+        let text = written(|ui| w.program(ui));
+        assert!(text.contains("Check for updates") && text.contains("Uninstall Avrojoy") && text.contains(install::VERSION), "{text}");
+        w.installed = false;
+        assert!(!written(|ui| w.program(ui)).contains("Uninstall Avrojoy"), "it would remove another copy");
+    }
+
+    #[test]
+    fn a_copy_with_bijoy_stays() {
+        let mut w = window();
+        w.update = Update::Found(Newer::test("9.8.7"));
+        let text = written(|ui| w.program(ui));
+        assert!(text.contains("9.8.7"), "{text}");
+        assert_eq!(text.contains("Update now"), !Config::default().bijoy, "GitHub has no copy with Bijoy: {text}");
+    }
 
     #[test]
     fn shortcut_problems() {

@@ -14,6 +14,7 @@ mod place;
 mod reg;
 mod tray;
 mod ui;
+mod update;
 mod win;
 
 fn main() {

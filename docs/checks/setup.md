@@ -18,6 +18,8 @@ menu, programs): no difference.
 | A new font while Word is open | usable without starting Word again | pass: the open document used it at once |
 | All 87 families of the full Setup | works | 61 s, in a test folder; Windows needs about a quarter of a second for each file |
 | Update from 0.2.0 to 0.2.1 while the bar and Settings are open | both close, settings stay, the bar comes back | pass, 1.3 s |
+| "Check for updates" and "Update now" in Settings, in a copy named 0.1.0 | finds 0.2.0 on GitHub, fetches it, opens its Setup | pass, 2.3 s; the last click in Setup was not made |
+| The same in a copy with the Bijoy keyboard | says that the file on GitHub has no Bijoy, offers no update | pass |
 | Remove without a window while the bar runs | everything gone except settings and fonts | pass, 0.4 s |
 | Remove while Word uses the buttons | a plain message, nothing removed | pass |
 | Remove together with the fonts | only fonts from Avrojoy go | pass |
