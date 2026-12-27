@@ -1,0 +1,16 @@
+[package]
+name = "avrojoy_phone"
+version = "0.2.0"
+edition = "2024"
+license = "PolyForm-Noncommercial-1.0.0"
+publish = false
+
+[lib]
+crate-type = ["cdylib", "rlib"]
+doctest = false
+
+[dependencies]
+avrojoy_text = { path = "../../text" }
+
+[target.'cfg(target_os = "android")'.dependencies]
+jni = "0.22.5"

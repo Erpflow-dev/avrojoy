@@ -91,6 +91,14 @@ dependencies = [
 ]
 
 [[package]]
+name = "avrojoy_phone"
+version = "0.2.0"
+dependencies = [
+ "avrojoy_text",
+ "jni",
+]
+
+[[package]]
 name = "avrojoy_text"
 version = "0.2.0"
 dependencies = [

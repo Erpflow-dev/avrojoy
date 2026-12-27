@@ -1,5 +1,5 @@
 [workspace]
-members = ["text", "app", "word"]
+members = ["text", "app", "word", "phone/core"]
 resolver = "3"
 
 # Small and fast: size-optimised, one codegen unit, no symbols.
@@ -12,5 +12,10 @@ strip = true
 
 # The Word add-on lives inside Word: a fault must be caught there, never end Word.
 [profile.word]
+inherits = "release"
+panic = "unwind"
+
+# The phone keyboard lives inside Android's keyboard service: a fault becomes a Java exception there.
+[profile.phone]
 inherits = "release"
 panic = "unwind"
