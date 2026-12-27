@@ -2,7 +2,8 @@
 
     python tools/setup.py <avrojoy.exe> <64-bit avrojoy_word.dll> <32-bit avrojoy_word.dll> <AvrojoySetup.exe> [--free]
 
---free leaves out the fonts in fonts/private, whose owners have not agreed.
+--free leaves out the fonts in fonts/private, whose owners have not agreed, and refuses a program with the Bijoy layouts.
+tools/build.py builds the programs and calls this.
 app/src/pack.rs reads the result: program, pack, length of the program (8 bytes), AVROJOY1.
 The pack: a first line, one line for each file (kind, family, file, size, packed size), an empty line, the packed files.
 """
@@ -79,6 +80,15 @@ def word(path, machine, name):
     return "word", "", f"avrojoy_{name}.dll", data
 
 
+def check(path, data, free):
+    """Stops when a file holds what may not be given away."""
+    home = pathlib.Path.home().name.encode()
+    if re.search(rb"(?i)users[\\/]+" + re.escape(home), data):
+        sys.exit(f"{path} has the name of your Windows user in it. Build it with tools/build.py")
+    if free and b"<KeyLayout" in data:
+        sys.exit(f"{path} has the Bijoy layouts in it. They may not be given away")
+
+
 def pack(everything):
     head, body = ["AVROJOY FONTS 1"], []
     for kind, name, file, data in everything:
@@ -104,6 +114,8 @@ def main():
     program = pathlib.Path(words[0]).read_bytes()
     if program.endswith(MARK):
         sys.exit(f"{words[0]} is already a Setup")
+    for path in words[:3]:
+        check(path, pathlib.Path(path).read_bytes(), "--free" in sys.argv)
     everything = list(files([FONTS / "free"] if "--free" in sys.argv else [FONTS / "free", FONTS / "private"]))
     notices = (FONTS / "free" / "Licences.txt").read_text("utf-8") + "\n\n" + licences.text()
     everything.append(("text", "", "Licences.txt", notices.replace("\n", "\r\n").encode("utf-8-sig")))

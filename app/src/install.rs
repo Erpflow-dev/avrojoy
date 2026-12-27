@@ -35,6 +35,9 @@ pub struct Choice {
     pub word: bool,
 }
 
+/// The installed program and what did not work although it is there, or why nothing was installed.
+pub type Outcome = std::result::Result<(PathBuf, Vec<String>), String>;
+
 pub const VERSION: &str = env!("CARGO_PKG_VERSION");
 
 const EXE: &str = "avrojoy.exe";
@@ -90,8 +93,8 @@ pub fn button(installed: Option<&str>, own: &str) -> String {
 }
 
 /// Everything is written completely before anything changes, so a failure leaves the old version working.
-/// `program`: how long the program is at the start of the Setup file. Returns the installed program.
-pub fn install(p: &Places, setup: &Path, program: u64, choice: Choice) -> std::result::Result<PathBuf, String> {
+/// `program`: how long the program is at the start of the Setup file.
+pub fn install(p: &Places, setup: &Path, program: u64, choice: Choice) -> Outcome {
     let exe = p.app.join(EXE);
     let work = || {
         let pack = Pack::open(setup, program)?;
@@ -103,16 +106,24 @@ pub fn install(p: &Places, setup: &Path, program: u64, choice: Choice) -> std::r
             EXE => copy(setup, 0..program, to),
             FONTS => copy(setup, program..end, to),
             _ => unpack(&pack, name, to),
-        })?;
+        })
+    };
+    work().map_err(|e| say(&e))?;
+    let keyboards = || {
         let mut settings = files::parse_settings(&files::read_in(&p.settings, "settings.txt"));
         (settings.typing.avro, settings.typing.bijoy) = (choice.avro, choice.bijoy);
-        files::write_in(&p.settings, "settings.txt", &files::format_settings(&settings))?;
-        shortcut(&exe, &p.menu.join(SHORTCUT))?;
-        start_with_windows(p.root, &exe, choice.start)?;
-        tell_word(p, choice.word)?;
-        tell_windows(p, &exe)
+        files::write_in(&p.settings, "settings.txt", &files::format_settings(&settings))
     };
-    work().map(|()| exe.clone()).map_err(|e| say(&e))
+    // The program is in its place. A part that fails now is told, and does not stop the others.
+    let parts = [
+        ("The entry in Installed apps", tell_windows(p, &exe)),
+        ("Your choice of keyboards", keyboards()),
+        ("The Start menu", std::fs::create_dir_all(&p.menu).and_then(|()| shortcut(&exe, &p.menu.join(SHORTCUT)))),
+        ("Start with Windows", start_with_windows(p.root, &exe, choice.start)),
+        ("The buttons in Word", tell_word(p, choice.word)),
+    ];
+    let problems = parts.into_iter().filter_map(|(part, done)| Some(format!("{part}: {}", say(&done.err()?)))).collect();
+    Ok((exe, problems))
 }
 
 /// Writes new files, closes the running copy and swaps them in together. Either all are new, or all are old.
@@ -257,10 +268,11 @@ fn shortcut(program: &Path, link: &Path) -> Result<()> {
 /// runs. `remove_self` takes it away.
 pub fn uninstall(p: &Places) -> std::result::Result<bool, String> {
     let all = |name: &str| [p.app.join(name), p.app.join(name).with_extension("old"), p.app.join(name).with_extension("new")];
-    for name in WORD.into_iter().chain([WORD_BY_HAND]) {
-        if all(name).iter().any(|file| gone(file).is_err()) {
-            return Err("Word is using its Avrojoy buttons. Close Word, then try again.".to_string());
-        }
+    let word: Vec<PathBuf> = WORD.into_iter().chain([WORD_BY_HAND]).flat_map(all).collect();
+    // First a look at all of them: Windows opens no file for writing that a program has loaded.
+    let in_use = |file: &PathBuf| file.exists() && File::options().write(true).open(file).is_err();
+    if word.iter().any(in_use) || word.iter().any(|file| gone(file).is_err()) {
+        return Err("Word is using its Avrojoy buttons. Close Word, then try again.".to_string());
     }
     (p.close)(true);
     let work = || {
@@ -284,7 +296,7 @@ pub fn uninstall(p: &Places) -> std::result::Result<bool, String> {
 /// Only names inside the folder above, so that no letter in the name of a person can break the line.
 pub fn remove_self(p: &Places) {
     let Some(above) = p.app.parent() else { return };
-    let line = r"/c for /l %i in (1,1,30) do @(del /q Avrojoy\avrojoy.exe Avrojoy\avrojoy.old 2>nul & if not exist Avrojoy\avrojoy.exe (rmdir Avrojoy 2>nul & exit) & ping -n 2 127.0.0.1 >nul)";
+    let line = r"/c for /l %i in (1,1,30) do @((if not exist Avrojoy\avrojoy.exe (rmdir Avrojoy 2>nul & exit)) & del /q Avrojoy\avrojoy.exe Avrojoy\avrojoy.old >nul 2>nul & ping -n 2 127.0.0.1 >nul)";
     let _ = Command::new("cmd.exe").raw_arg(line).current_dir(above).creation_flags(CREATE_NO_WINDOW).spawn();
 }
 
@@ -301,7 +313,9 @@ pub fn start_with_windows(root: HKEY, program: &Path, on: bool) -> Result<()> {
 }
 
 fn say(e: &Error) -> String {
+    const IN_USE: i32 = 32;
     match e.kind() {
+        _ if e.raw_os_error() == Some(IN_USE) => say(&ErrorKind::PermissionDenied.into()),
         ErrorKind::StorageFull => "There is not enough room on the disk. Avrojoy needs 50 MB.".to_string(),
         ErrorKind::PermissionDenied => "Windows does not let Setup change a file of Avrojoy. Close Word and the Writing Pad, then try again.".to_string(),
         ErrorKind::UnexpectedEof | ErrorKind::InvalidData => "This Setup file is not complete. Download it again.".to_string(),
@@ -318,6 +332,8 @@ mod tests {
     use avrojoy_text::typing::Config;
     use std::fs;
     use windows::Win32::System::Com::STGM;
+    use windows_sys::Win32::Foundation::FreeLibrary;
+    use windows_sys::Win32::System::LibraryLoader::{DONT_RESOLVE_DLL_REFERENCES, LoadLibraryExW};
 
     /// A made-up PC: folders with an awkward name and a registry key of its own.
     struct Pc {
@@ -348,7 +364,7 @@ mod tests {
             (file, program.len() as u64)
         }
 
-        fn install(&self, program: &[u8], choice: Choice) -> std::result::Result<PathBuf, String> {
+        fn install(&self, program: &[u8], choice: Choice) -> Outcome {
             let (file, length) = self.setup(program);
             install(&self.places, &file, length, choice)
         }
@@ -396,7 +412,7 @@ mod tests {
         assert_eq!(found(&pc.places).0, None);
         let exe = pc.places.app.join("avrojoy.exe");
         let choice = Choice { start: true, ..NOTHING };
-        assert_eq!(pc.install(&[7; 1000], choice), Ok(exe.clone()));
+        assert_eq!(pc.install(&[7; 1000], choice), Ok((exe.clone(), Vec::new())));
         assert_eq!((pc.read("avrojoy.exe"), pc.read("Licences.txt")), (Some(vec![7; 1000]), Some(b"free".to_vec())));
         assert_eq!(pc.names(), PROGRAM);
         let pack = Pack::open(&pc.places.app.join("fonts.pack"), 0).unwrap();
@@ -470,7 +486,55 @@ mod tests {
         assert_eq!(uninstall(&pc.places), Err("Word is using its Avrojoy buttons. Close Word, then try again.".to_string()));
         assert!(found(&pc.places).0.is_some() && pc.read("avrojoy.exe").is_some());
         drop(open);
+        // After an update Word still has the old file, really loaded. The new one must stay as well.
+        let old = pc.places.app.join("avrojoy_word64.old");
+        fs::copy(std::env::current_exe().unwrap(), &old).unwrap();
+        let loaded = unsafe { LoadLibraryExW(win::wide(&old.display().to_string()).as_ptr(), std::ptr::null_mut(), DONT_RESOLVE_DLL_REFERENCES) };
+        assert!(!loaded.is_null());
+        assert!(uninstall(&pc.places).is_err());
+        assert!(pc.read("avrojoy_word64.dll").is_some(), "nothing may be removed");
+        unsafe { FreeLibrary(loaded) };
         assert_eq!(uninstall(&pc.places), Ok(false));
+    }
+
+    #[test]
+    fn a_part_that_fails_is_told_and_can_be_removed() {
+        let pc = Pc::new("part");
+        fs::remove_dir(&pc.places.menu).unwrap();
+        assert_eq!(pc.install(b"one", NOTHING).unwrap().1, Vec::<String>::new());
+        assert!(pc.shortcut().is_some(), "a missing Start menu folder is made");
+
+        let pc = Pc::new("part-2");
+        fs::remove_dir(&pc.places.menu).unwrap();
+        fs::write(&pc.places.menu, b"a file in the way").unwrap();
+        let problems = pc.install(b"one", Choice { word: true, start: true, ..NOTHING }).unwrap().1;
+        assert!(problems.len() == 1 && problems[0].starts_with("The Start menu: "), "{problems:?}");
+        let (version, choice) = found(&pc.places);
+        assert_eq!((version.as_deref(), choice.word, choice.start), (Some(VERSION), true, true), "the rest is done");
+        assert_eq!(uninstall(&pc.places), Ok(false));
+    }
+
+    #[test]
+    fn the_program_goes_when_it_has_ended() {
+        use std::os::windows::fs::OpenOptionsExt;
+        let pc = Pc::new("self");
+        fs::rename(pc.dir.join("menu"), pc.dir.join("Avrojoy")).unwrap();
+        let empty = PathBuf::new;
+        let places = Places { app: pc.dir.join("Avrojoy"), menu: empty(), settings: empty(), root: pc.places.root, close: |_| false };
+        let exe = places.app.join("avrojoy.exe");
+        fs::write(&exe, b"runs").unwrap();
+        let runs = fs::OpenOptions::new().read(true).share_mode(1).open(&exe).unwrap();
+        remove_self(&places);
+        std::thread::sleep(std::time::Duration::from_millis(1500));
+        assert!(exe.exists());
+        drop(runs);
+        for _ in 0..40 {
+            std::thread::sleep(std::time::Duration::from_millis(100));
+            if !places.app.exists() {
+                return;
+            }
+        }
+        panic!("the program is still there");
     }
 
     #[test]
@@ -517,6 +581,7 @@ mod tests {
     fn problems_in_plain_words() {
         assert_eq!(say(&Error::from_raw_os_error(112)), "There is not enough room on the disk. Avrojoy needs 50 MB.");
         assert_eq!(say(&Error::from_raw_os_error(5)), "Windows does not let Setup change a file of Avrojoy. Close Word and the Writing Pad, then try again.");
+        assert_eq!(say(&Error::from_raw_os_error(32)), say(&Error::from_raw_os_error(5)), "another program has the file open");
         assert_eq!(say(&ErrorKind::UnexpectedEof.into()), "This Setup file is not complete. Download it again.");
     }
 

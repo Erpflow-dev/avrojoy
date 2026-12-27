@@ -73,6 +73,13 @@ pub fn problem(t: &Config, i: usize) -> Option<&'static str> {
 }
 
 impl eframe::App for Window {
+    fn logic(&mut self, ctx: &egui::Context, _: &mut eframe::Frame) {
+        // Closing now could leave a font with only some of its styles.
+        if matches!(&self.fonts, Some(Ok(picker)) if matches!(picker.state(), Job::Working { .. })) {
+            super::stay_open(ctx);
+        }
+    }
+
     fn ui(&mut self, ui: &mut Ui, _: &mut eframe::Frame) {
         dress(ui.ctx(), self.now.theme);
         egui::Panel::left("pages").resizable(false).exact_size(150.0).show(ui, |ui| {

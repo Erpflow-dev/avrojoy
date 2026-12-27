@@ -31,6 +31,16 @@ fn main() {
     // The same program with fonts attached to its end is a Setup.
     match pack::attached(&own) {
         Some(program) => std::process::exit(ui::setup::open(own, program, quiet)),
-        None => win::run(),
+        None if pack::cut_off(&own) => {
+            if !quiet {
+                win::message("This Setup file is not complete. Download it again.");
+            }
+            std::process::exit(1);
+        }
+        None => {
+            // The folder that Setup or a person started it from, maybe on a USB stick, must not stay in use.
+            let _ = own.parent().map(std::env::set_current_dir);
+            win::run()
+        }
     }
 }

@@ -3,7 +3,7 @@
 use super::picker::{Job, Picker, usual};
 use super::{arg, dress};
 use crate::files::{self, Theme};
-use crate::install::{self, Choice, VERSION};
+use crate::install::{self, Choice, Outcome, VERSION};
 use crate::pack::{Family, Pack};
 use crate::{fonts, tray, win};
 use avrojoy_text::typing::Config;
@@ -16,7 +16,7 @@ enum Page {
     Keyboards,
     Fonts,
     /// Copying the program. The answer comes from a helper thread.
-    Copying(Option<Receiver<Result<PathBuf, String>>>),
+    Copying(Option<Receiver<Outcome>>),
     /// The program is there. The fonts may still be on their way.
     Installed(PathBuf),
     Failed(String),
@@ -35,6 +35,8 @@ struct Window {
     picker: Picker,
     /// The person changed a tick in the font list.
     touched: bool,
+    /// What did not work although Avrojoy is installed.
+    problems: Vec<String>,
     theme: Theme,
 }
 
@@ -69,6 +71,7 @@ pub fn open(setup: PathBuf, program: u64, quiet: bool) -> i32 {
         other: tray::other_keyboard(),
         picker: Picker::new(pack),
         touched: false,
+        problems: Vec::new(),
         theme: files::parse_settings(&files::read("settings.txt")).theme,
     };
     window.tick_fonts();
@@ -87,11 +90,11 @@ pub fn open(setup: PathBuf, program: u64, quiet: bool) -> i32 {
 /// Installs without a window: today's choices, or the usual ones on a new PC.
 fn alone(setup: &Path, program: u64, pack: &Pack) -> Result<(), String> {
     let (installed, choice) = install::found(&install::places());
-    copy(setup, program, choice)?;
+    let (_, mut problems) = copy(setup, program, choice)?;
     let usual = wanted(installed.is_none(), choice.bijoy || choice.word, false, pack).unwrap_or_default();
     let missing: Vec<&Family> = pack.families.iter().filter(|f| usual.contains(&f.name.as_str()) && !fonts::have(&f.name)).collect();
-    let problems = fonts::add_all(pack, &missing, |_| {});
-    if problems.is_empty() { Ok(()) } else { Err(format!("Avrojoy is installed, but these fonts could not be added: {}", problems.join("; "))) }
+    problems.extend(fonts::add_all(pack, &missing, |_| {}));
+    if problems.is_empty() { Ok(()) } else { Err(format!("Avrojoy is installed, but this did not work:\n\n{}", problems.join("\n"))) }
 }
 
 /// The copy that runs as administrator, for fonts on older Windows. Shows nothing; returns the exit code.
@@ -107,7 +110,7 @@ pub fn fonts_for_everyone(own: &Path, add: Option<&str>) -> i32 {
 }
 
 /// Installs the program. A copy that ran before runs again afterwards, whether it worked or not.
-fn copy(setup: &Path, program: u64, choice: Choice) -> Result<PathBuf, String> {
+fn copy(setup: &Path, program: u64, choice: Choice) -> Outcome {
     let places = install::places();
     let ran = !win::find_bar().is_null();
     let done = install::install(&places, setup, program, choice);
@@ -157,17 +160,13 @@ fn wanted(new: bool, bijoy: bool, touched: bool, pack: &Pack) -> Option<Vec<&'st
 }
 
 impl eframe::App for Window {
+    fn logic(&mut self, ctx: &egui::Context, _: &mut eframe::Frame) {
+        self.step(ctx);
+    }
+
     fn ui(&mut self, ui: &mut Ui, _: &mut eframe::Frame) {
         dress(ui.ctx(), self.theme);
-        self.next_step();
-        let busy = matches!(self.page, Page::Copying(_)) || matches!(self.picker.state(), Job::Working { .. });
-        if busy {
-            ui.ctx().request_repaint_after(std::time::Duration::from_millis(100));
-            // Only a picture of this page has no answer to wait for.
-            if !matches!(self.page, Page::Copying(None)) && ui.ctx().input(|i| i.viewport().close_requested()) {
-                ui.ctx().send_viewport_cmd(ViewportCommand::CancelClose);
-            }
-        }
+        let busy = self.busy();
         let escape = !busy && ui.ctx().input(|i| i.key_pressed(Key::Escape));
         egui::Panel::bottom("buttons").show(ui, |ui| {
             ui.add_space(6.0);
@@ -214,6 +213,19 @@ impl Window {
         (self.page, self.fresh) = (page, true);
     }
 
+    /// What has to go on while the window is minimised too, when nothing is drawn.
+    fn step(&mut self, ctx: &egui::Context) {
+        self.next_step();
+        // Only a picture of the page Copying has no answer to wait for.
+        if self.busy() && !matches!(self.page, Page::Copying(None)) {
+            super::stay_open(ctx);
+        }
+    }
+
+    fn busy(&self) -> bool {
+        matches!(self.page, Page::Copying(_)) || matches!(self.picker.state(), Job::Working { .. })
+    }
+
     fn tick_fonts(&mut self) {
         let bijoy = self.choice.bijoy || self.choice.word; // the buttons in Word need a Bijoy font too
         if let Some(families) = wanted(self.installed.is_none(), bijoy, self.touched, self.picker.pack()) {
@@ -225,7 +237,8 @@ impl Window {
     fn next_step(&mut self) {
         let Page::Copying(Some(answer)) = &self.page else { return };
         match answer.try_recv() {
-            Ok(Ok(exe)) => {
+            Ok(Ok((exe, problems))) => {
+                self.problems = problems;
                 if !self.picker.chosen().is_empty() {
                     self.picker.start();
                 }
@@ -267,6 +280,10 @@ impl Window {
 
     fn installed(&mut self, ui: &mut Ui) {
         ui.heading("Avrojoy is installed");
+        if !self.problems.is_empty() {
+            ui.colored_label(ui.visuals().error_fg_color, "But this did not work:");
+            self.problems.iter().for_each(|p| drop(ui.label(p)));
+        }
         if let Job::Done(problems) = self.picker.state()
             && !problems.is_empty()
         {
@@ -359,6 +376,42 @@ mod tests {
             done.textures_delta.clear(); // nothing is painted here
         }
         (out.0, out.1, tick)
+    }
+
+    /// One step of a minimised window that copies, and is asked to close. Returns the page's name and "stays open".
+    fn minimised(answer: Option<Outcome>) -> (&'static str, bool) {
+        let (send, receive) = channel();
+        answer.into_iter().for_each(|a| send.send(a).unwrap());
+        let mut window = Window {
+            page: Page::Copying(Some(receive)),
+            fresh: false,
+            setup: (PathBuf::new(), 0),
+            installed: None,
+            choice: Choice { avro: true, bijoy: false, start: false, word: false },
+            word: false,
+            other: None,
+            picker: Picker::new(pack(&[("unicode", "SutonnyOMJ")])),
+            touched: false,
+            problems: Vec::new(),
+            theme: Theme::Light,
+        };
+        let mut input = egui::RawInput::default();
+        input.viewports.get_mut(&egui::ViewportId::ROOT).unwrap().events.push(egui::ViewportEvent::Close);
+        let done = egui::Context::default().run_logic(&input, |ctx| window.step(ctx));
+        let stays = done.viewport_commands.values().flatten().any(|c| *c == ViewportCommand::CancelClose);
+        let page = match window.page {
+            Page::Copying(_) => "copying",
+            Page::Installed(_) => "installed",
+            _ => "other",
+        };
+        (page, stays)
+    }
+
+    #[test]
+    fn goes_on_while_minimised() {
+        assert_eq!(minimised(None), ("copying", true), "closing now would leave half of it");
+        assert_eq!(minimised(Some(Ok((PathBuf::new(), Vec::new())))), ("installed", false));
+        assert_eq!(minimised(Some(Err("no room".to_string()))), ("other", false));
     }
 
     #[test]

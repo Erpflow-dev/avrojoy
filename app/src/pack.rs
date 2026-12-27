@@ -109,6 +109,23 @@ pub fn attached(exe: &Path) -> Option<u64> {
     (&last[8..] == MARK && length < end).then_some(length)
 }
 
+/// Is this a Setup whose end is missing? Then the file goes on after the program, without the mark.
+pub fn cut_off(exe: &Path) -> bool {
+    let end_of_program = || -> Result<u64> {
+        let mut head = [0; 4096]; // far more than the head of our program needs
+        File::open(exe)?.read_exact(&mut head)?;
+        let number = |at: usize, bytes: usize| head.get(at..at + bytes).map(|b| b.iter().rev().fold(0, |n, &b| n << 8 | b as usize)).ok_or_else(damaged);
+        let start = number(60, 4)?;
+        if number(start, 4)? != 0x4550 {
+            return Err(damaged()); // not "PE"
+        }
+        let list = start + 24 + number(start + 20, 2)?;
+        let ends = (0..number(start + 6, 2)?).map(|i| Ok((number(list + 40 * i + 20, 4)? + number(list + 40 * i + 16, 4)?) as u64));
+        Ok(ends.collect::<Result<Vec<_>>>()?.into_iter().max().unwrap_or(0))
+    };
+    end_of_program().is_ok_and(|end| std::fs::metadata(exe).is_ok_and(|m| m.len() > end))
+}
+
 #[cfg(test)]
 pub mod tests {
     use super::*;
@@ -219,5 +236,17 @@ pub mod tests {
         assert_eq!(length(&[b"program".as_slice(), &pack, &9999u64.to_le_bytes(), b"AVROJOY1"].concat()), None);
         assert_eq!(length(&[b"program".as_slice(), &pack, &u64::MAX.to_le_bytes(), b"AVROJOY1"].concat()), None);
         assert_eq!(attached(Path::new(r"Z:\not there")), None);
+    }
+
+    #[test]
+    fn a_download_that_broke_off() {
+        let own = std::env::current_exe().unwrap();
+        assert!(!cut_off(&own), "a program alone is complete");
+        let whole = setup(&std::fs::read(&own).unwrap(), &make(&[("text", "", "Licences.txt", b"free")]));
+        for missing in [1, 16, 40] {
+            let file = Temp::new(&whole[..whole.len() - missing]);
+            assert_eq!((attached(&file.0), cut_off(&file.0)), (None, true), "{missing}");
+        }
+        assert!(!cut_off(&Temp::new(b"no program").0));
     }
 }

@@ -51,14 +51,14 @@ The same script with `-Remove` takes the tab away. What was tested is in [docs/c
 ### Setup
 
 One file that installs, updates and removes Avrojoy for you alone, without administrator rights, and adds only the
-Bangla fonts you tick. It needs Python 3 to build, and `rustup target add i686-pc-windows-msvc` for a 32-bit Word:
+Bangla fonts you tick. It needs Python 3 to build:
 
 ```
-cargo build --release -p avrojoy
-cargo build -p avrojoy_word --profile word
-cargo build -p avrojoy_word --profile word --target i686-pc-windows-msvc
-python tools/setup.py target/release/avrojoy.exe target/word/avrojoy_word.dll target/i686-pc-windows-msvc/word/avrojoy_word.dll AvrojoySetup.exe --free
+rustup component add rust-src
+python tools/build.py
 ```
+
+That makes `target/setup/AvrojoySetup.exe`, and `AvrojoySetup-Windows7.exe` for older or 32-bit Windows.
 
 - The file is not signed, so Windows may warn about an unknown publisher.
 - `AvrojoySetup.exe --quiet` installs without a window. To remove Avrojoy, use Installed apps in Windows.

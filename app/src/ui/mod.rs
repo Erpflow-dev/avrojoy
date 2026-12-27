@@ -163,6 +163,10 @@ impl<A: eframe::App> eframe::App for Window<A> {
         clipboard::paste(input);
     }
 
+    fn logic(&mut self, ctx: &egui::Context, frame: &mut eframe::Frame) {
+        self.app.logic(ctx, frame);
+    }
+
     fn ui(&mut self, ui: &mut egui::Ui, frame: &mut eframe::Frame) {
         self.app.ui(ui, frame);
         clipboard::copy(ui.ctx(), self.frames == 0);
@@ -179,6 +183,15 @@ impl<A: eframe::App> eframe::App for Window<A> {
                 ctx.request_repaint();
             });
         }
+    }
+}
+
+/// Keeps a window open while a helper thread works, and looks again soon. Belongs into `logic`: a minimised window
+/// runs no `ui`, but can be closed from the taskbar.
+fn stay_open(ctx: &egui::Context) {
+    ctx.request_repaint_after(std::time::Duration::from_millis(100));
+    if ctx.input(|i| i.viewport().close_requested()) {
+        ctx.send_viewport_cmd(egui::ViewportCommand::CancelClose);
     }
 }
 
