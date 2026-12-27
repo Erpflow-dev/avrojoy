@@ -18,7 +18,14 @@ With the buttons above, or here. All versions are on the [releases page](https:/
 | Windows 10 or 11 | [AvrojoySetup.exe](https://github.com/Erpflow-dev/avrojoy/releases/download/v0.3.1/AvrojoySetup.exe) |
 | Windows 7, 8, or a 32-bit Windows | [AvrojoySetup-Windows7.exe](https://github.com/Erpflow-dev/avrojoy/releases/download/v0.3.1/AvrojoySetup-Windows7.exe). Nobody has tried it on a real Windows 7 yet |
 
-Start it, tick the fonts you want, and press Install. Then F12 switches between English and Bangla. The file is not signed,
+Or install from the command line, on Windows 10 or 11: press the Windows key, type `cmd`, press Enter, paste this line and
+press Enter. It downloads Setup and starts it.
+
+```bat
+curl -fL -o "%TEMP%\AvrojoySetup.exe" https://github.com/Erpflow-dev/avrojoy/releases/download/v0.3.1/AvrojoySetup.exe && "%TEMP%\AvrojoySetup.exe"
+```
+
+In Setup, tick the fonts you want, and press Install. Then F12 switches between English and Bangla. The file is not signed,
 so Windows may warn about an unknown publisher. These files have the Avro keyboards, not Bijoy: its layout files belong to
 their owner.
 
