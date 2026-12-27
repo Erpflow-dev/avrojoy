@@ -8,6 +8,7 @@ import android.content.Intent;
 import android.graphics.Bitmap;
 import android.graphics.Color;
 import android.graphics.Rect;
+import android.os.Build;
 import android.os.Bundle;
 import android.os.ParcelFileDescriptor;
 import android.os.SystemClock;
@@ -490,6 +491,13 @@ public final class Check extends Instrumentation {
             for (AccessibilityNodeInfo node : all(keyboard()))
                 if (node.isClickable() && String.valueOf(node.getContentDescription()).matches("null|\\s*")) throw new AssertionError("" + node);
         });
+    }
+
+    /** With this mark a screen reader types when the finger leaves the key, as on every other keyboard. */
+    public void screen_reader_types_when_lifting() {
+        if (Build.VERSION.SDK_INT < 29) return;
+        box(ENGLISH, TEXT, 0);
+        if (!find(keyboard(), "a").isTextEntryKey()) throw new AssertionError("a is no key");
     }
 
     public void every_letter_fits() {

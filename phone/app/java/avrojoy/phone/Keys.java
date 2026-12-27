@@ -248,6 +248,13 @@ final class Keys extends LinearLayout {
             setLongClickable(holds); // for screen readers
         }
 
+        /** Screen readers then type when the finger leaves the key. */
+        @Override
+        public void onInitializeAccessibilityNodeInfo(AccessibilityNodeInfo info) {
+            super.onInitializeAccessibilityNodeInfo(info);
+            if (Build.VERSION.SDK_INT >= 29) info.setTextEntryKey(true);
+        }
+
         private boolean small() {
             return key.does() == Pages.Does.LETTER && key.small() != null && shift > 0;
         }
