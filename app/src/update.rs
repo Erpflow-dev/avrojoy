@@ -6,7 +6,8 @@ use std::cmp::Ordering;
 use std::ffi::c_void;
 use std::fs::File;
 use std::io::Write;
-use std::path::PathBuf;
+use std::os::windows::fs::OpenOptionsExt;
+use std::path::{Path, PathBuf};
 use std::ptr::{null, null_mut};
 use std::sync::atomic::{self, AtomicU64};
 use windows_sys::Win32::Networking::WinHttp::*;
@@ -38,7 +39,7 @@ pub fn fetch(newer: &Newer, done: &AtomicU64) -> Result<PathBuf, String> {
     let path = file();
     let work = || {
         let say = |e: std::io::Error| format!("The new Setup file could not be saved: {e}");
-        let mut file = File::create(&path).map_err(say)?;
+        let mut file = create(&path).map_err(say)?;
         get("github.com", &newer.path, |part| {
             file.write_all(part).map_err(say)?;
             let all = done.fetch_add(part.len() as u64, atomic::Ordering::Relaxed) + part.len() as u64;
@@ -57,6 +58,12 @@ const BROKEN: &str = "The new Setup file did not arrive whole. Try again.";
 /// The name is ours alone, so that `clean` takes away no other file.
 fn file() -> PathBuf {
     std::env::temp_dir().join("Avrojoy update.exe")
+}
+
+/// Nobody else may write or delete the file while it is coming, also not `clean` in a second window.
+fn create(path: &Path) -> std::io::Result<File> {
+    const ONLY_READ: u32 = 1;
+    File::options().write(true).create(true).truncate(true).share_mode(ONLY_READ).open(path)
 }
 
 /// Takes away the Setup file of the last update. One that still runs stays.
@@ -169,6 +176,17 @@ pub mod tests {
     fn takes_files_only_from_our_own_page() {
         let foreign = release("v9.0.0", FILE, 5).replace("github.com/Erpflow-dev", "example.com/Erpflow-dev");
         assert_eq!(look(&[foreign], "0.2.0"), None);
+    }
+
+    /// Settings opened a second time cleans up, but not while the first one still gets the file.
+    #[test]
+    fn a_file_that_is_still_coming_cannot_be_deleted() {
+        let path = std::env::temp_dir().join(format!("avrojoy-coming-{}", std::process::id()));
+        let file = create(&path).unwrap();
+        let deleted = std::fs::remove_file(&path).is_ok();
+        drop(file);
+        assert!(!deleted);
+        std::fs::remove_file(&path).unwrap();
     }
 
     #[test]
