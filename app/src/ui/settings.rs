@@ -3,14 +3,15 @@
 use super::picker::{Job, Picker};
 use super::{arg, bangla, dress};
 use crate::files::{self, Settings, Theme, shortcut_text};
+use crate::install::{start_with_windows, starts_with_windows};
 use crate::pack::Pack;
 use crate::win;
 use avrojoy_text::bijoy::{self, Shortcut};
 use avrojoy_text::layout::{self, KEY_ROWS, key_code};
 use avrojoy_text::typing::Config;
 use eframe::egui::{self, Button, RichText, Ui, vec2};
-use windows_sys::Win32::Foundation::ERROR_FILE_NOT_FOUND;
-use windows_sys::Win32::System::Registry::*;
+use std::path::PathBuf;
+use windows_sys::Win32::System::Registry::HKEY_CURRENT_USER;
 use windows_sys::Win32::UI::WindowsAndMessaging::PostMessageW;
 
 const PAGES: [&str; 4] = ["Keyboards", "Typing", "Fonts", "Layouts"];
@@ -39,7 +40,7 @@ pub fn open() {
             page: number("--page"),
             now: saved.clone(),
             saved,
-            start: starts_with_windows(),
+            start: starts_with_windows(HKEY_CURRENT_USER, &own_path()),
             error: None,
             layout: number("--layout"),
             bijoy: bijoy::builtin_layouts().pop(), // the last one is Unicode
@@ -47,6 +48,10 @@ pub fn open() {
             adding: false,
         },
     )
+}
+
+fn own_path() -> PathBuf {
+    std::env::current_exe().unwrap_or_default()
 }
 
 /// Why this shortcut cannot be used.
@@ -156,8 +161,8 @@ impl Window {
         });
         tick(ui, &mut t.per_window, "Remember the language for each window", "");
         if tick(ui, &mut self.start, "Start with Windows", "") {
-            self.error = start_with_windows(self.start).err();
-            self.start = starts_with_windows();
+            self.error = start_with_windows(HKEY_CURRENT_USER, &own_path(), self.start).err().map(|e| e.to_string());
+            self.start = starts_with_windows(HKEY_CURRENT_USER, &own_path());
         }
         part(ui, "Colours");
         for (theme, name) in [(Theme::Auto, "Same as Windows"), (Theme::Light, "Light"), (Theme::Dark, "Dark")] {
@@ -167,7 +172,7 @@ impl Window {
 
     fn fonts(&mut self, ui: &mut Ui) {
         title(ui, "Fonts");
-        let file = std::env::current_exe().unwrap_or_default().with_file_name("fonts.pack");
+        let file = own_path().with_file_name("fonts.pack");
         let picker = match self.fonts.get_or_insert_with(|| Pack::open(&file, 0).map(Picker::new).map_err(drop)) {
             Ok(picker) => picker,
             Err(()) => return drop(ui.label("The font file is missing or damaged. Run Avrojoy Setup again.")),
@@ -261,40 +266,6 @@ fn key_picture(ui: &mut Ui, label: char, normal: &str, shift: &str) {
     write(13.0, shift, 14.0, v.text_color());
     write(32.0, normal, 17.0, v.text_color());
     write(49.0, &label.to_string(), 10.5, v.weak_text_color());
-}
-
-const RUN: &str = r"Software\Microsoft\Windows\CurrentVersion\Run";
-
-/// This program in quotes, as Windows wants it. None if it cannot tell where it is.
-fn own_path() -> Option<String> {
-    Some(format!("\"{}\"", std::env::current_exe().ok()?.display()))
-}
-
-fn starts_with_windows() -> bool {
-    let mut text = [0u16; 1024];
-    let mut size = size_of_val(&text) as u32;
-    let (key, name) = (win::wide(RUN), win::wide("Avrojoy"));
-    let found = unsafe {
-        RegGetValueW(HKEY_CURRENT_USER, key.as_ptr(), name.as_ptr(), RRF_RT_REG_SZ, std::ptr::null_mut(), text.as_mut_ptr().cast(), &mut size)
-    };
-    let end = text.iter().position(|&c| c == 0).unwrap_or(0);
-    found == 0 && own_path().is_some_and(|own| own.eq_ignore_ascii_case(&String::from_utf16_lossy(&text[..end])))
-}
-
-fn start_with_windows(on: bool) -> Result<(), String> {
-    let (key, name) = (win::wide(RUN), win::wide("Avrojoy"));
-    let error = unsafe {
-        if on {
-            let own = win::wide(&own_path().ok_or("the program's own place is unknown")?);
-            RegSetKeyValueW(HKEY_CURRENT_USER, key.as_ptr(), name.as_ptr(), REG_SZ, own.as_ptr().cast(), own.len() as u32 * 2)
-        } else {
-            match RegDeleteKeyValueW(HKEY_CURRENT_USER, key.as_ptr(), name.as_ptr()) {
-                ERROR_FILE_NOT_FOUND => 0,
-                e => e,
-            }
-        }
-    };
-    if error == 0 { Ok(()) } else { Err(std::io::Error::from_raw_os_error(error as i32).to_string()) }
 }
 
 #[cfg(test)]

@@ -195,11 +195,11 @@ fn dir() -> std::io::Result<PathBuf> {
     Ok(Path::new(&base).join("Avrojoy"))
 }
 
-fn read_in(dir: &Path, name: &str) -> String {
+pub fn read_in(dir: &Path, name: &str) -> String {
     std::fs::read(dir.join(name)).map(|b| String::from_utf8_lossy(&b).into_owned()).unwrap_or_default()
 }
 
-fn write_in(dir: &Path, name: &str, text: &str) -> std::io::Result<()> {
+pub fn write_in(dir: &Path, name: &str, text: &str) -> std::io::Result<()> {
     std::fs::create_dir_all(dir)?;
     let tmp = dir.join(format!("{name}.tmp"));
     let mut f = std::fs::File::create(&tmp)?;

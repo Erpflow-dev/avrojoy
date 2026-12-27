@@ -11,12 +11,14 @@ eframe = { version = "0.38.1", default-features = false, features = ["glow", "de
 miniz_oxide = "0.8"
 png = "0.18"
 raw-window-handle = "0.6"
-# Only for the text cursor in programs that draw their own (accessibility is a COM interface).
+# COM: the text cursor in programs that draw their own (accessibility), and the shortcut in the Start menu.
 windows = { version = "0.62", features = [
     "Win32_System_Com",
     "Win32_System_Ole",
+    "Win32_Storage_FileSystem",
     "Win32_System_Variant",
     "Win32_UI_Accessibility",
+    "Win32_UI_Shell",
 ] }
 windows-sys = { version = "0.61", features = [
     "Win32_Foundation",

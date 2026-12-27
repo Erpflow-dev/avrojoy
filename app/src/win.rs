@@ -1,15 +1,15 @@
 //! The always-running process: its shared state, its messages and its start and end.
 
 use crate::files::{self, Settings, State};
-use crate::{bar, hook, list, tray};
+use crate::{bar, hook, list, tray, ui};
 use avrojoy_text::suggest;
 use avrojoy_text::typing::{Mode, Typing, mode_name};
 use std::cell::RefCell;
 use std::ptr::{null, null_mut};
 use std::sync::atomic::{AtomicIsize, Ordering::Relaxed};
-use windows_sys::Win32::Foundation::{ERROR_ALREADY_EXISTS, FARPROC, GetLastError, HWND};
+use windows_sys::Win32::Foundation::{CloseHandle, ERROR_ALREADY_EXISTS, FARPROC, GetLastError, HWND, LPARAM};
 use windows_sys::Win32::System::LibraryLoader::{GetModuleHandleW, GetProcAddress};
-use windows_sys::Win32::System::Threading::CreateMutexW;
+use windows_sys::Win32::System::Threading::{CreateMutexW, OpenProcess, PROCESS_SYNCHRONIZE, WaitForMultipleObjects};
 use windows_sys::Win32::UI::WindowsAndMessaging::*;
 
 /// The mode, the list or the picks changed.
@@ -149,6 +149,40 @@ pub fn open(role: &str) {
     match child {
         Ok(child) => drop(unsafe { AllowSetForegroundWindow(child.id()) }),
         Err(e) => message(&format!("Could not open the window: {e}")),
+    }
+}
+
+/// Closes the bar and our other windows, and waits up to 3 seconds for them. True if the bar was running.
+/// The Writing Pad is asked only for `pad`, because its text goes with it.
+pub fn close_all(pad: bool) -> bool {
+    unsafe extern "system" fn ours(hwnd: HWND, list: LPARAM) -> i32 {
+        if hook::is_ours(hwnd) {
+            unsafe { (*(list as *mut Vec<HWND>)).push(hwnd) };
+        }
+        1
+    }
+    unsafe {
+        let mut open: Vec<HWND> = Vec::new();
+        EnumWindows(Some(ours), &raw mut open as LPARAM);
+        let keep = if pad { null_mut() } else { FindWindowW(null(), wide(ui::pad::TITLE).as_ptr()) };
+        let bar = find_bar();
+        let mut wait = Vec::new();
+        for (hwnd, message) in open.into_iter().filter(|&w| w != keep).map(|w| (w, WM_CLOSE)).chain([(bar, QUIT)]) {
+            let mut id = 0;
+            GetWindowThreadProcessId(hwnd, &mut id);
+            if id != 0 && id != std::process::id() {
+                wait.push(OpenProcess(PROCESS_SYNCHRONIZE, 0, id));
+                PostMessageW(hwnd, message, 0, 0);
+            }
+        }
+        wait.retain(|p| !p.is_null());
+        if !wait.is_empty() {
+            WaitForMultipleObjects(wait.len().min(64) as u32, wait.as_ptr(), 1, 3000);
+        }
+        for p in wait {
+            CloseHandle(p);
+        }
+        !bar.is_null()
     }
 }
 

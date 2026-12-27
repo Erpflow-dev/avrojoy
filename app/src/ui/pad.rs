@@ -13,11 +13,13 @@ struct Pad {
     said: &'static str,
 }
 
+pub const TITLE: &str = "Avrojoy Writing Pad";
+
 pub fn open() {
     let settings = files::parse_settings(&files::read("settings.txt"));
     let english = arg("--text").unwrap_or_default();
     let bangla = convert_text(&english, settings.typing.autocorrect);
-    super::run("Avrojoy Writing Pad", [560.0, 420.0], Pad { english, bangla, settings, said: "" })
+    super::run(TITLE, [560.0, 420.0], Pad { english, bangla, settings, said: "" })
 }
 
 impl eframe::App for Pad {
