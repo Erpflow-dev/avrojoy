@@ -4,6 +4,7 @@
 
 use crate::{Board, Label, Reply};
 use avrojoy_text::suggest;
+use avrojoy_text::typing::Config;
 use jni::EnvUnowned;
 use jni::errors::{Error, ThrowRuntimeExAndDefault};
 use jni::objects::{JClass, JString};
@@ -31,6 +32,11 @@ fn lines(r: Reply) -> String {
         text += word;
     }
     text
+}
+
+#[unsafe(no_mangle)]
+extern "system" fn Java_avrojoy_phone_Core_bijoy(_: EnvUnowned, _: JClass) -> jboolean {
+    Config::default().bijoy
 }
 
 #[unsafe(no_mangle)]

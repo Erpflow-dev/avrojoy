@@ -24,6 +24,9 @@ final class Core {
         }
     }
 
+    /** Does this copy have the Bijoy keyboard? The public one does not. */
+    static native boolean bijoy();
+
     /** The names of the keyboards that are on, one on each line. English is the first. */
     static native String start(boolean avro, boolean bijoy, String choices);
 

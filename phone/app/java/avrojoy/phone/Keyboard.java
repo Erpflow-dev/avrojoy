@@ -21,6 +21,8 @@ import java.util.function.UnaryOperator;
  * What is typed goes nowhere else, and into no log.
  */
 public final class Keyboard extends InputMethodService implements Keys.Listener {
+    /** Of a key, in dp, until the person changes it. */
+    static final int HEIGHT = 52;
     private static final int BACKSPACE = 0x08;
 
     private SharedPreferences saved;
@@ -71,7 +73,8 @@ public final class Keyboard extends InputMethodService implements Keys.Listener 
         boolean night = (now.uiMode & Configuration.UI_MODE_NIGHT_MASK) == Configuration.UI_MODE_NIGHT_YES;
         String theme = saved.getString("theme", "");
         // On a phone held sideways, half of the screen stays for the text.
-        int height = Math.min(saved.getInt("height", 52), now.screenHeightDp / 10);
+        int height = saved.getInt("height", HEIGHT);
+        if (now.orientation == Configuration.ORIENTATION_LANDSCAPE) height = Math.min(height, now.screenHeightDp / 10);
         return new Keys.Look(height, theme.equals("dark") || theme.isEmpty() && night, saved.getBoolean("shakes", true));
     }
 

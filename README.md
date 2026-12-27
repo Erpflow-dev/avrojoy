@@ -33,7 +33,7 @@ their owner.
 
 ## Systems
 
-Windows 10 and 11 come first. There is a file for Windows 7 too, not yet tried there. Linux and macOS are planned.
+Windows 10 and 11 come first. There is a file for Windows 7 too, not yet tried there. An Android keyboard is being tested. Linux and macOS are planned.
 
 ## Build it yourself
 
@@ -87,6 +87,20 @@ That makes `target/setup/AvrojoySetup.exe`, and `AvrojoySetup-Windows7.exe` for 
   Jamrul, Kalpurush, Mitra Mono, Mukti, MuktiNarrow, Nikosh (five of them), Sagar, Siyam Rupali and SolaimanLipi. Whose they are
   and their licences: [fonts/free/Licences.txt](fonts/free/Licences.txt).
 - What was tested is in [docs/checks/setup.md](docs/checks/setup.md).
+
+### On the phone
+
+An Android keyboard with the same typing rules, for Android 9 and later. It asks for no permission, also not for the
+internet, and remembers nothing from password boxes. There is no file to download yet: it was tried on simulated phones only.
+To build it you need Python 3, a Java of 17 or newer, Google's Android tools (build tools, platform and NDK), and:
+
+```
+rustup target add aarch64-linux-android armv7-linux-androideabi x86_64-linux-android
+python tools/phone.py
+```
+
+`python tools/phone.py --check` presses the real keys on every simulated phone that is running. What was tested is in
+[docs/checks/phone.md](docs/checks/phone.md).
 
 ## Licence: non-commercial use only
 

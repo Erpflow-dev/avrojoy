@@ -361,7 +361,8 @@ final class Keys extends LinearLayout {
                     write(canvas, small() ? key.small() : key.big(), middle, h * (key.small() == null ? 0.5f : 0.54f), h * 0.42f, room, ink);
                     // In English and Avro the small letter is only the capital, so it needs no picture.
                     boolean told = key.small() != null && !key.small().equalsIgnoreCase(key.big());
-                    if (told) write(canvas, small() ? key.big() : key.small(), right - px(9), h * 0.22f, px(12), px(16), look.dark ? 0xFFCBD5E1 : 0xFF334155);
+                    float corner = Math.min(px(12), h * 0.3f); // sideways the keys are low
+                    if (told) write(canvas, small() ? key.big() : key.small(), right - px(9), Math.max(h * 0.22f, corner * 0.95f), corner, px(16), look.dark ? 0xFFCBD5E1 : 0xFF334155);
                 }
                 case SPACE -> write(canvas, key.big(), middle, h / 2, px(13), room, look.dark ? 0xFFCBD5E1 : 0xFF475569);
                 default -> write(canvas, key.big(), middle, h / 2, px(15), room, ink);

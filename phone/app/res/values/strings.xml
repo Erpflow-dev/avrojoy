@@ -3,4 +3,12 @@
     <string name="app">Avrojoy</string>
     <string name="language">বাংলা</string>
     <color name="icon">#0F766E</color>
+    <color name="title">#0F766E</color>
+    <color name="text">#52525B</color>
+    <style name="screen" parent="android:Theme.DeviceDefault.Light">
+        <item name="android:colorAccent">@color/title</item>
+        <item name="android:windowLightStatusBar">true</item>
+        <item name="android:windowLightNavigationBar">true</item>
+        <item name="android:navigationBarColor">#FAFAFA</item>
+    </style>
 </resources>

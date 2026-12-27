@@ -5,11 +5,15 @@ import android.accessibilityservice.AccessibilityServiceInfo;
 import android.app.Instrumentation;
 import android.app.UiAutomation;
 import android.content.Intent;
+import android.graphics.Bitmap;
+import android.graphics.Color;
 import android.graphics.Rect;
 import android.os.Bundle;
 import android.os.ParcelFileDescriptor;
 import android.os.SystemClock;
+import android.text.Editable;
 import android.text.InputType;
+import android.text.TextWatcher;
 import android.view.InputDevice;
 import android.view.MotionEvent;
 import android.view.accessibility.AccessibilityNodeInfo;
@@ -24,12 +28,17 @@ import java.lang.reflect.Method;
 import java.util.ArrayList;
 import java.util.Arrays;
 import java.util.Comparator;
+import java.util.HashMap;
+import java.util.HashSet;
 import java.util.List;
+import java.util.Map;
 import java.util.Objects;
+import java.util.Set;
 import java.util.concurrent.CompletableFuture;
 import java.util.concurrent.TimeUnit;
 import java.util.function.Supplier;
 import java.util.stream.Collectors;
+import java.util.stream.Stream;
 import org.json.JSONTokener;
 
 /** Taps the real keys, found by the name that a screen reader says, and compares what arrives in the box. */
@@ -352,6 +361,249 @@ public final class Check extends Instrumentation {
     }
 
     // ---- what they are made of
+
+    /** From the finger leaving the key to the letter in the box. The goal is 30 ms on a real phone; here is a slow simulated one. */
+    public void typing_is_fast() {
+        box(AVRO, TEXT, 0);
+        long[] changed = {0};
+        runOnMainSync(() -> Box.now.text.addTextChangedListener(new TextWatcher() {
+            @Override
+            public void beforeTextChanged(CharSequence text, int start, int count, int after) {}
+
+            @Override
+            public void onTextChanged(CharSequence text, int start, int before, int count) {
+                changed[0] = SystemClock.uptimeMillis();
+            }
+
+            @Override
+            public void afterTextChanged(Editable text) {}
+        }));
+        List<Long> times = new ArrayList<>();
+        Map<String, Rect> keys = new HashMap<>();
+        for (int i = 0; i < 200; i++) {
+            char c = "amar bangla likhi ekhane ".charAt(i % 25); // each of these keys changes the text
+            Rect key = keys.computeIfAbsent(c == ' ' ? "Space, " + AVRO : "" + c, this::key);
+            long start = SystemClock.uptimeMillis();
+            touch(start, MotionEvent.ACTION_DOWN, key);
+            long up = SystemClock.uptimeMillis();
+            touch(start, MotionEvent.ACTION_UP, key);
+            until("a letter", () -> changed[0] >= up);
+            times.add(changed[0] - up);
+        }
+        times.sort(null);
+        say("       200 keys: half within " + times.get(100) + " ms, nine of ten within " + times.get(180) + " ms");
+        if (times.get(100) > 100) throw new AssertionError("too slow");
+    }
+
+    // ---- the app's own screen
+
+    public void first_steps_show_what_is_missing() {
+        try {
+            shell("ime reset");
+            settings();
+            written("1. Turn on Avrojoy");
+            written("2. Choose Avrojoy");
+            shell("ime enable " + APP + "/avrojoy.phone.Keyboard");
+            settings();
+            written("1. Avrojoy is on ✓");
+            written("2. Choose Avrojoy");
+        } finally {
+            use();
+        }
+        settings();
+        written("1. Avrojoy is on ✓");
+        written("2. Avrojoy is chosen ✓");
+    }
+
+    public void height_changes_the_keys() {
+        forget();
+        for (int height : new int[] {48, 64}) {
+            settings();
+            Bundle to = new Bundle();
+            to.putFloat(AccessibilityNodeInfo.ACTION_ARGUMENT_PROGRESS_VALUE, height);
+            written("Key height").performAction(AccessibilityNodeInfo.AccessibilityAction.ACTION_SET_PROGRESS.getId(), to);
+            box(ENGLISH, TEXT, 0);
+            float want = height * dp(), is = key("a").height();
+            if (Math.abs(is - want) > 1) throw new AssertionError("wanted " + want + ", got " + is);
+        }
+        forget();
+    }
+
+    public void one_keyboard_stays_on() {
+        if (!modes().contains(BIJOY)) return;
+        for (String off : new String[] {"Bijoy", "Avro"}) {
+            forget();
+            settings();
+            press(off);
+            press(off.equals("Avro") ? "Bijoy" : "Avro"); // the last one stays on
+            box(ENGLISH, TEXT, 0);
+            tap("Next keyboard");
+            key("Space, " + (off.equals("Avro") ? BIJOY : AVRO));
+            tap("Next keyboard");
+            key("Space, " + ENGLISH);
+        }
+        forget();
+    }
+
+    public void forget_words() {
+        forget();
+        box(AVRO, TEXT, 0);
+        type("bangla");
+        tap("বাঙলা");
+        settings();
+        press("Forget my chosen words");
+        press("Forget");
+        SystemClock.sleep(300);
+        box(AVRO, TEXT, 0);
+        type("bangla");
+        expect("বাংলা");
+    }
+
+    public void light_and_dark() {
+        forget();
+        for (String look : new String[] {"Dark", "Light"}) {
+            settings();
+            press(look);
+            box(ENGLISH, TEXT, 0);
+            Rect a = key("a");
+            int back = picture().getPixel(a.left + 1, a.top + 1);
+            if (Color.luminance(back) < 0.5 != look.equals("Dark")) throw new AssertionError(look + ": " + Integer.toHexString(back));
+        }
+        forget();
+    }
+
+    public void licences_are_there() {
+        settings();
+        press("Licences");
+        until("the text of the licences", () -> windows().anyMatch(n -> String.valueOf(n.getText()).contains("jni")));
+    }
+
+    public void screen_reader_types() {
+        box(ENGLISH, TEXT, 0);
+        find(keyboard(), "a").performAction(AccessibilityNodeInfo.ACTION_CLICK);
+        find(keyboard(), "b").performAction(AccessibilityNodeInfo.ACTION_LONG_CLICK);
+        expect("aB");
+    }
+
+    public void every_key_has_a_name() {
+        everywhere(() -> {
+            for (AccessibilityNodeInfo node : all(keyboard()))
+                if (node.isClickable() && String.valueOf(node.getContentDescription()).matches("null|\\s*")) throw new AssertionError("" + node);
+        });
+    }
+
+    public void every_letter_fits() {
+        everywhere(this::letters);
+    }
+
+    public void every_letter_fits_on_a_narrow_phone() {
+        small(() -> everywhere(this::letters));
+    }
+
+    public void every_letter_fits_sideways() {
+        small(() -> {
+            ui.setRotation(UiAutomation.ROTATION_FREEZE_90);
+            SystemClock.sleep(1000);
+            everywhere(this::letters);
+        });
+    }
+
+    public void sideways_leaves_room() {
+        ui.setRotation(UiAutomation.ROTATION_FREEZE_90);
+        try {
+            SystemClock.sleep(1000);
+            box(ENGLISH, TEXT, 0);
+            Rect words = key("Words"), last = key("Next keyboard");
+            int screen = picture().getHeight();
+            if (last.bottom - words.top > screen / 2) throw new AssertionError(words + " " + last + " of " + screen);
+        } finally {
+            ui.setRotation(UiAutomation.ROTATION_FREEZE_0);
+            SystemClock.sleep(1000);
+        }
+    }
+
+    /** 320 dp wide, and Android's largest text. */
+    private void small(Runnable work) {
+        shell("settings put system font_scale 2.0");
+        shell("wm density 360");
+        try {
+            SystemClock.sleep(1500);
+            work.run();
+        } finally {
+            ui.setRotation(UiAutomation.ROTATION_FREEZE_0);
+            shell("wm density reset");
+            shell("settings put system font_scale 1.0");
+            SystemClock.sleep(1500);
+        }
+    }
+
+    /** On every page of every keyboard. */
+    private void everywhere(Runnable work) {
+        for (String mode : modes()) {
+            box(mode, TEXT, 0);
+            work.run();
+            for (String page : new String[] {"Shift", "Numbers", "Signs"}) {
+                tap(page);
+                SystemClock.sleep(400);
+                work.run();
+            }
+        }
+    }
+
+    /** Looks at the picture: round every key is a strip of plain background, and on it is more than its own colour. */
+    private void letters() {
+        Bitmap picture = picture();
+        int strip = (int) (2 * dp());
+        for (AccessibilityNodeInfo node : all(keyboard())) {
+            Rect key = new Rect();
+            node.getBoundsInScreen(key);
+            // Android's own buttons are below the last row.
+            if (!node.isClickable() || key.top > key("Next keyboard").top) continue;
+            int[] all = new int[key.width() * key.height()];
+            picture.getPixels(all, 0, key.width(), key.left, key.top, key.width(), key.height());
+            Set<Integer> inside = new HashSet<>();
+            for (int i = 0; i < all.length; i++) {
+                int x = i % key.width(), y = i / key.width();
+                boolean edge = x < strip || y < strip || x >= key.width() - strip || y >= key.height() - strip;
+                if (edge && all[i] != all[0]) throw new AssertionError(node.getContentDescription() + " leaves its key, at " + x + ", " + y + " of " + key);
+                if (!edge) inside.add(all[i]);
+            }
+            if (inside.size() < 3) throw new AssertionError("nothing on the key " + node.getContentDescription());
+        }
+    }
+
+    private Bitmap picture() {
+        SystemClock.sleep(200); // until it is drawn
+        return ui.takeScreenshot().copy(Bitmap.Config.ARGB_8888, false);
+    }
+
+    private float dp() {
+        return Box.now.getResources().getDisplayMetrics().density;
+    }
+
+    private void settings() {
+        shell("am start -W --activity-clear-task -n " + APP + "/avrojoy.phone.Settings");
+        written("Key height");
+    }
+
+    /** Everything on the screen but the keyboard. */
+    private Stream<AccessibilityNodeInfo> windows() {
+        return ui.getWindows().stream().filter(w -> w.getType() == AccessibilityWindowInfo.TYPE_APPLICATION && w.getRoot() != null)
+                .flatMap(w -> all(w.getRoot()).stream());
+    }
+
+    private AccessibilityNodeInfo written(String text) {
+        AccessibilityNodeInfo[] found = {null};
+        until("\"" + text + "\" on the screen", () -> (found[0] = windows()
+                .filter(n -> text.equalsIgnoreCase(String.valueOf(n.getText())) || text.contentEquals(String.valueOf(n.getContentDescription())))
+                .findFirst().orElse(null)) != null);
+        return found[0];
+    }
+
+    private void press(String text) {
+        written(text).performAction(AccessibilityNodeInfo.ACTION_CLICK);
+        SystemClock.sleep(200);
+    }
 
     private void box(String mode, int type, int options) {
         box(mode, type, options, "");

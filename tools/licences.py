@@ -13,9 +13,9 @@ import sys
 LINE = "=" * 78
 
 
-def packages():
-    """Name, version, licence and folder of every package that ends up in the program or the Word add-on."""
-    tree = "cargo tree --offline -p avrojoy -p avrojoy_word -e normal --prefix none --target x86_64-pc-windows-msvc --format {p}|{l}"
+def packages(ours, target):
+    """Name, version, licence and folder of every package that ends up in these packages of ours."""
+    tree = f"cargo tree --offline {' '.join('-p ' + name for name in ours)} -e normal --prefix none --target {target} --format {{p}}|{{l}}"
     lines = subprocess.run(tree.split(), capture_output=True, text=True, check=True, cwd=pathlib.Path(__file__).parent.parent).stdout.splitlines()
     for row in sorted({line.replace(" (*)", "") for line in lines if line.strip()}):
         package, licence = row.split("|")
@@ -36,10 +36,11 @@ def files(folder):
     return (others or all_) + fonts
 
 
-def text():
-    owners, texts, without = collections.defaultdict(list), {}, []
-    for name, version, licence, folder in packages():
+def text(ours=("avrojoy", "avrojoy_word"), target="x86_64-pc-windows-msvc"):
+    owners, texts, without, apache = collections.defaultdict(list), {}, [], None
+    for name, version, licence, folder in packages(ours, target):
         found = files(folder)
+        apache = apache or next(folder.glob("LICENSE-APACHE*"), None)
         if not found:
             without.append(f"{name} {version} ({licence})")
         for file in found:
@@ -48,13 +49,19 @@ def text():
             same = re.sub(r"\W+", " ", "\n".join(line for line in whole.splitlines() if line.strip() not in names)).lower()
             texts.setdefault(same, whole)
             owners[same].append((f"{name} {version}", names))
-    out = ["The Rust packages inside Avrojoy, each with its licence. Rust itself: MIT or Apache License 2.0."]
+    out = [
+        "Avrojoy: PolyForm Noncommercial 1.0.0. The rules, word list and fixed layouts that come from Avro Keyboard by OmicronLab:\n"
+        "Mozilla Public License 2.0. The source of all of it and both licences: https://github.com/Erpflow-dev/avrojoy",
+        "The Rust packages inside Avrojoy, each with its licence. Rust itself: MIT or Apache License 2.0.",
+    ]
     if without:
         out.append("These have no licence file of their own. All of them may be used under the Apache License 2.0 below:\n" + ", ".join(without))
     for same, whole in sorted(texts.items(), key=lambda t: -len(owners[t[0]])):
         used = ", ".join(dict.fromkeys(package for package, _ in owners[same]))
         names = dict.fromkeys(n for _, found in owners[same] for n in found if n not in whole)
         out.append(f"{LINE}\n{used}\n{LINE}\n\n" + "".join(n + "\n" for n in names) + whole)
+    if without and "TERMS AND CONDITIONS FOR USE" not in "".join(out):
+        out.append(f"{LINE}\nApache License 2.0\n{LINE}\n\n" + apache.read_text("utf-8").replace("\r\n", "\n").strip())
     return "\n\n".join(out) + "\n"
 
 
