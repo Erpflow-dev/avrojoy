@@ -1,0 +1,37 @@
+# Phone checks
+
+Checked on 27 December 2026 on two simulated phones: Android 9 (720 x 1280) and Android 17 (720 x 1600). **Not yet on a real
+phone.** `python tools/phone.py --check` repeats the first part: a small second app taps the real keys and reads what arrives.
+
+| Check | Wanted | Result |
+|---|---|---|
+| All checks of `phone/check`, on both phones | all pass | 47 of 47 on both |
+| English, Avro, Bijoy | whole sentences are right, with joined letters and signs | pass |
+| Suggestions | a tap puts the word in and is remembered; a sentence sign takes the place of the space after it | pass |
+| Text boxes that change what is typed: capitals only, three letters at most, web pages | nothing doubled, nothing lost | pass |
+| Tap elsewhere in the middle of a word, type over a selection, turn the phone, leave and come back | the word stays as it is, once | pass |
+| Turn the phone in an app that turns its own page | the keys stay | failed (the keyboard was empty), corrected, pass |
+| The app empties the box, as "Send" does in a chat | the old suggestions go | failed, corrected, pass |
+| Password boxes | plain letters, no suggestions, nothing remembered | pass |
+| Settings: height, colours, which keyboards, forgetting words | take effect at once | failed in the middle of a word (forgotten words came back), corrected, pass |
+| Android's own copy to a new phone | the chosen words stay on this phone | failed, corrected, pass (Android 17) |
+| 320 dp wide with the largest text, also sideways | every letter is inside its key; half of a sideways screen stays free | pass, measured in pictures |
+| Contacts, Messages, search in Android's settings | Bangla arrives, the Enter key says Next, Done or Search | pass; nothing was saved or sent |
+| Screen reader TalkBack, Android 17 | has a name for each key, types when the finger leaves it | failed (wanted a second tap), corrected, pass; the voice itself was not listened to |
+| From the finger to the letter, 200 keys | 30 ms or less | half within 5 to 7 ms (Android 17) and 8 to 17 ms (Android 9); nine of ten within 15 to 24 ms and, slower than wanted, 29 to 87 ms |
+| Memory of the keyboard | 60 MB or less | 34 MB (Android 9), 44 MB (Android 17) |
+| Size of the app file | 5 MB or less | 2.6 MB |
+| Permissions | none, also not for the internet | none |
+| Name or path of the builder in the file | none | none |
+| Libraries fit phones with 16 KB memory pages | yes | yes (`zipalign -c -P 16 4`) |
+| Copy without the Bijoy layouts | Avro only, all checks pass | 47 of 47 on both |
+
+Not tried: a real phone, typing fast with two thumbs, Chrome itself (its web view was used), WhatsApp, Facebook, Samsung's and
+Xiaomi's changed Android, a screen reader on Android 9.
+
+## Known limits
+
+- Right after the phone starts, before it is unlocked for the first time, Android shows its own keyboard.
+- An app that restarts its window without a cursor gets nothing typed until the box is tapped (seen on a busy Android 9).
+- No swipe typing, voice, emoji or clipboard. No fixed Avro layouts such as Probhat, no Bijoy Classic.
+- The app is signed with a throwaway key so far. An app signed with the lasting key cannot be installed over it.
