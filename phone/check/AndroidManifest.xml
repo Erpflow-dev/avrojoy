@@ -1,0 +1,9 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- Only for tests: text boxes, and a program that taps the real keys of the keyboard. Never given out. -->
+<manifest xmlns:android="http://schemas.android.com/apk/res/android" package="avrojoy.check">
+    <application android:label="Avrojoy check" android:allowBackup="false" android:hasCode="true">
+        <activity android:name=".Box" android:exported="true" android:theme="@android:style/Theme.DeviceDefault.Light"
+            android:windowSoftInputMode="stateAlwaysVisible|adjustResize" />
+    </application>
+    <instrumentation android:name=".Check" android:targetPackage="avrojoy.check" android:label="Avrojoy check" />
+</manifest>

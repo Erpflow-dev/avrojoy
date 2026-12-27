@@ -1,5 +1,8 @@
 //! From a key on the glass to the word being typed. No Android here, so all of it is tested on the PC.
 
+#[cfg(target_os = "android")]
+mod android;
+
 use avrojoy_text::bijoy::{Action, builtin_layouts};
 use avrojoy_text::layout::key_code;
 use avrojoy_text::suggest;
