@@ -38,6 +38,9 @@ final class Core {
 
     static native String pick(int i, String before);
 
+    /** The words for what stands before the cursor, for Reply.of. Null: offer none from now on. */
+    static native String offer(String before);
+
     static native String end();
 
     /** The remembered words after a new choice, else "". */

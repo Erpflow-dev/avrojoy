@@ -33,6 +33,7 @@ Xiaomi's changed Android, a screen reader on Android 9.
 
 - Right after the phone starts, before it is unlocked for the first time, Android shows its own keyboard.
 - An app that restarts its window without a cursor gets nothing typed until the box is tapped (seen on a busy Android 9).
-- Suggestions come in Avro only, not in English or Bijoy: there the row above the keys stays empty.
+- The next word is offered in English only. In Bangla the rest of a word is offered after two letters.
+- Words come from fixed lists. The keyboard learns the words that are tapped, not those that are typed.
 - No swipe typing, voice, emoji or clipboard. No fixed Avro layouts such as Probhat, no Bijoy Classic.
 - The app is signed with a throwaway key so far. An app signed with the lasting key cannot be installed over it.

@@ -92,7 +92,9 @@ That makes `target/setup/AvrojoySetup.exe`, and `AvrojoySetup-Windows7.exe` for 
 
 An Android keyboard with the same typing rules, for Android 9 and later. It asks for no permission, also not for the
 internet, and remembers nothing from password boxes. There is no file to download yet: it was tested on two simulated phones and used for a
-short time on one real phone. It suggests words in Avro only so far.
+short time on one real phone. Above the keys it offers words: in English the rest of
+the word, a correction and the next word; in Avro and Bijoy the rest of the word. The text changes only when you tap one, and the
+words you tapped come first the next time.
 To build it you need Python 3, a Java of 17 or newer, Google's Android tools (build tools, platform and NDK), and:
 
 ```
@@ -116,6 +118,9 @@ licences of their own.
 ## Credits
 
 The Avro Phonetic rules come from [Avro Keyboard](https://www.omicronlab.com/) by OmicronLab. The letter in the logo is
-from the [Kalpurush](https://github.com/potasiyam/Kalpurush) font (Open Font License).
+from the [Kalpurush](https://github.com/potasiyam/Kalpurush) font (Open Font License). The English words that the phone keyboard
+offers come from the [Google Books Ngram Corpus](https://books.google.com/ngrams), by way of
+[these lists](https://github.com/orgtre/google-books-ngram-frequency)
+([CC BY 3.0](https://creativecommons.org/licenses/by/3.0/), shortened and with words added).
 
 Avrojoy is an independent project. It is not made or approved by OmicronLab or by the owners of Bijoy.

@@ -243,6 +243,96 @@ public final class Check extends Instrumentation {
         expect("আমি ,ভাত বাংলা ");
     }
 
+    public void english_words_above_the_keys() {
+        forget();
+        box(ENGLISH, TEXT, 0);
+        type("sug");
+        tap("suggest");
+        expect("suggest ");
+        tap(".");
+        expect("suggest.");
+        tap("Space");
+        type("thank");
+        tap("Space", "you");
+        expect("suggest. thank you ");
+        type("teh");
+        tap("the");
+        expect("suggest. thank you the ");
+        // At the end of an older word, and in a web page.
+        write("I sugg", 6, 6);
+        tap("suggest");
+        expect("I suggest ");
+        box(ENGLISH, TEXT, 0, "web");
+        tap("S", "u", "g", "Suggest"); // a web page asks for a capital at the start
+        expect("Suggest ");
+    }
+
+    public void bangla_words_above_the_keys() {
+        forget();
+        box(AVRO, TEXT, 0);
+        type("bangla");
+        tap("বাংলাদেশ");
+        expect("বাংলাদেশ ");
+        type("dhonyo");
+        tap("ধন্যবাদ", "।");
+        expect("বাংলাদেশ ধন্যবাদ।");
+        if (!modes().contains(BIJOY)) return;
+        box(BIJOY, TEXT, 0);
+        tap("্", "া", "ম", "আমার");
+        expect("আমার ");
+        tap("ে");
+        row("ে");
+        tap("স");
+        expect("আমার সে");
+    }
+
+    public void no_words_where_nobody_wants_them() {
+        for (int type : new int[] {TEXT | InputType.TYPE_TEXT_FLAG_NO_SUGGESTIONS, TEXT | InputType.TYPE_TEXT_VARIATION_EMAIL_ADDRESS,
+                TEXT | InputType.TYPE_TEXT_VARIATION_URI, TEXT | InputType.TYPE_TEXT_VARIATION_PASSWORD,
+                TEXT | InputType.TYPE_TEXT_VARIATION_VISIBLE_PASSWORD}) {
+            box(null, type, 0);
+            if (find(keyboard(), "Space, " + ENGLISH) == null) box(ENGLISH, type, 0);
+            type("sug");
+            expect("sug");
+            row();
+        }
+        // A password box right after a box with words.
+        box(ENGLISH, TEXT, 0);
+        type("sug");
+        until("words", () -> !words().isEmpty());
+        box(null, TEXT | InputType.TYPE_TEXT_VARIATION_PASSWORD, 0);
+        row();
+        // Inside a word, and while a part is selected.
+        box(ENGLISH, TEXT, 0);
+        write("suggest", 3, 3);
+        row();
+        write("suggest", 0, 3);
+        row();
+        write("suggest it", 3, 3);
+        type("x");
+        expect("sugxgest it");
+        row();
+    }
+
+    public void tapped_words_come_first() {
+        forget();
+        box(ENGLISH, TEXT, 0);
+        type("thoug");
+        tap("though", "Space");
+        stop();
+        box(ENGLISH, TEXT, 0);
+        type("th");
+        until("the tapped word is the first", () -> words().indexOf("though") == 0);
+        // An app that wants nothing to be remembered.
+        box(ENGLISH, TEXT, EditorInfo.IME_FLAG_NO_PERSONALIZED_LEARNING);
+        type("sug");
+        tap("suggest");
+        expect("suggest ");
+        box(ENGLISH, TEXT, 0);
+        type("sug");
+        until("the usual words", () -> words().size() > 1 && !words().get(0).equals("suggest"));
+    }
+
     public void bijoy_sentence() {
         if (!modes().contains(BIJOY)) return;
         box(BIJOY, TEXT, 0);
@@ -761,11 +851,23 @@ public final class Check extends Instrumentation {
 
     private static AccessibilityNodeInfo find(AccessibilityNodeInfo node, String name) {
         if (node == null || name.contentEquals(Objects.requireNonNullElse(node.getContentDescription(), ""))) return node;
-        for (int i = 0; i < node.getChildCount(); i++) {
+        for (int i = node.getChildCount() - 1; i >= 0; i--) { // backwards: the key "a" before the word "a" above the keys
             AccessibilityNodeInfo found = find(node.getChild(i), name);
             if (found != null) return found;
         }
         return null;
+    }
+
+    /** What stands above the keys. */
+    private List<String> words() {
+        AccessibilityNodeInfo row = find(keyboard(), "Words");
+        return row == null ? List.of() : all(row).stream().skip(1).map(n -> String.valueOf(n.getContentDescription())).collect(Collectors.toList());
+    }
+
+    /** Only these words stand above the keys, and stay there. */
+    private void row(String... want) {
+        SystemClock.sleep(300);
+        until("above the keys only " + Arrays.toString(want) + ", there is " + words(), () -> words().equals(List.of(want)));
     }
 
     private Rect key(String name) {

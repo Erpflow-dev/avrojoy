@@ -66,6 +66,11 @@ extern "system" fn Java_avrojoy_phone_Core_pick<'a>(env: EnvUnowned<'a>, _: JCla
 }
 
 #[unsafe(no_mangle)]
+extern "system" fn Java_avrojoy_phone_Core_offer<'a>(env: EnvUnowned<'a>, _: JClass<'a>, before: JString<'a>) -> JString<'a> {
+    answer(env, before, |board, before| lines(board.offer(before)))
+}
+
+#[unsafe(no_mangle)]
 extern "system" fn Java_avrojoy_phone_Core_end<'a>(env: EnvUnowned<'a>, _: JClass<'a>) -> JString<'a> {
     answer(env, JString::null(), |board, _| {
         board.end();

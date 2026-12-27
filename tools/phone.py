@@ -151,7 +151,7 @@ def main():
     # One after the other: each build already uses the whole processor.
     libraries = [(rust(target), processor) for target, processor in targets.items()]
     apk = OUT / ("check.apk" if testing else "Avrojoy.apk" if FREE else "Avrojoy-full.apk")
-    notices = licences.text(["avrojoy_phone"], next(iter(targets)))
+    notices = (TOP / "NOTICE").read_text("utf-8") + "\n" + licences.text(["avrojoy_phone"], next(iter(targets)))
     pack(TOP / "phone" / "app", apk, key, libraries, NAME, {"Licences.txt": notices})
     look(apk)
     if testing:

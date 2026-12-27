@@ -45,6 +45,10 @@ public final class Keyboard extends InputMethodService implements Keys.Listener 
     private boolean plain;
     /** The app asks to remember nothing that is typed here. */
     private boolean secret;
+    /** The box wants no words: it is for an address, or the app says so. */
+    private boolean quiet;
+    /** A part of the text is selected. */
+    private boolean selected;
     /** The word that was just tapped. A space came with it. Null: something else was typed since. */
     private String tapped;
 
@@ -110,6 +114,14 @@ public final class Keyboard extends InputMethodService implements Keys.Listener 
                 && (before == null || word.contentEquals(before));
         type = box.inputType;
         options = box.imeOptions;
+        selected = box.initialSelStart != box.initialSelEnd;
+        int kind = type & InputType.TYPE_MASK_CLASS, variation = type & InputType.TYPE_MASK_VARIATION;
+        boolean text = kind == InputType.TYPE_CLASS_TEXT;
+        plain = number() || text && (variation == InputType.TYPE_TEXT_VARIATION_PASSWORD
+                || variation == InputType.TYPE_TEXT_VARIATION_VISIBLE_PASSWORD || variation == InputType.TYPE_TEXT_VARIATION_WEB_PASSWORD);
+        quiet = !text || (type & InputType.TYPE_TEXT_FLAG_NO_SUGGESTIONS) != 0 || variation == InputType.TYPE_TEXT_VARIATION_URI
+                || variation == InputType.TYPE_TEXT_VARIATION_EMAIL_ADDRESS || variation == InputType.TYPE_TEXT_VARIATION_WEB_EMAIL_ADDRESS;
+        secret = (options & EditorInfo.IME_FLAG_NO_PERSONALIZED_LEARNING) != 0;
         dropped = same;
         if (same) return;
         if (again && now != null) now.finishComposingText();
@@ -123,20 +135,20 @@ public final class Keyboard extends InputMethodService implements Keys.Listener 
         super.onStartInputView(box, again);
         if (!look().equals(look)) setInputView(onCreateInputView());
         if (same) return;
-        int kind = box.inputType & InputType.TYPE_MASK_CLASS, variation = box.inputType & InputType.TYPE_MASK_VARIATION;
-        boolean number = kind == InputType.TYPE_CLASS_NUMBER || kind == InputType.TYPE_CLASS_PHONE || kind == InputType.TYPE_CLASS_DATETIME;
-        plain = number || kind == InputType.TYPE_CLASS_TEXT && (variation == InputType.TYPE_TEXT_VARIATION_PASSWORD
-                || variation == InputType.TYPE_TEXT_VARIATION_VISIBLE_PASSWORD || variation == InputType.TYPE_TEXT_VARIATION_WEB_PASSWORD);
-        secret = (box.imeOptions & EditorInfo.IME_FLAG_NO_PERSONALIZED_LEARNING) != 0;
         load();
-        show(number ? Pages.NUMBERS : Pages.LETTERS);
+        show(number() ? Pages.NUMBERS : Pages.LETTERS);
+    }
+
+    private boolean number() {
+        int kind = type & InputType.TYPE_MASK_CLASS;
+        return kind == InputType.TYPE_CLASS_NUMBER || kind == InputType.TYPE_CLASS_PHONE || kind == InputType.TYPE_CLASS_DATETIME;
     }
 
     private void show(int page) {
         int now = plain ? 0 : mode;
         if (ready != now) letters = Core.mode(ready = now);
         keys.show(letters, modes[now], enterName(), page);
-        capital();
+        look(getCurrentInputConnection());
     }
 
     /** What Enter does in this box, in the language of the phone. Null: a new line. */
@@ -149,9 +161,19 @@ public final class Keyboard extends InputMethodService implements Keys.Listener 
         return getTextForImeAction(box.imeOptions).toString();
     }
 
+    /** The text before the cursor is another one now. That decides on a capital and on the words to offer. */
+    private void look(InputConnection box) {
+        capital(box);
+        if (box == null || plain) return;
+        CharSequence before = quiet || selected ? null : box.getTextBeforeCursor(40, 0);
+        CharSequence after = before == null ? "" : or(box.getTextAfterCursor(1, 0));
+        boolean inside = after.length() > 0 && Character.isAlphabetic(after.charAt(0));
+        Core.Reply reply = Core.Reply.of(Core.offer(before == null || inside ? null : before.toString()));
+        keys.words(reply.list(), reply.chosen());
+    }
+
     /** English starts a sentence with a capital where the box asks for it. */
-    private void capital() {
-        InputConnection box = getCurrentInputConnection();
+    private void capital(InputConnection box) {
         int type = getCurrentInputEditorInfo().inputType;
         int wanted = type & (InputType.TYPE_TEXT_FLAG_CAP_CHARACTERS | InputType.TYPE_TEXT_FLAG_CAP_WORDS | InputType.TYPE_TEXT_FLAG_CAP_SENTENCES);
         boolean text = (type & InputType.TYPE_MASK_CLASS) == InputType.TYPE_CLASS_TEXT;
@@ -167,7 +189,7 @@ public final class Keyboard extends InputMethodService implements Keys.Listener 
         tapped = null;
         if (ready == 0) {
             box.commitText(label, 1);
-            capital();
+            look(box);
             return;
         }
         box.beginBatchEdit();
@@ -192,7 +214,7 @@ public final class Keyboard extends InputMethodService implements Keys.Listener 
         tapped = null;
         box.commitText(text, 1);
         box.endBatchEdit();
-        capital();
+        look(box);
     }
 
     private static CharSequence or(CharSequence text) {
@@ -207,7 +229,7 @@ public final class Keyboard extends InputMethodService implements Keys.Listener 
         Core.Reply reply = ready == 0 ? null : answer(box, before -> Core.key(BACKSPACE, before));
         // The app itself takes away a selection, or a picture sign as a whole.
         if (reply == null || !reply.used()) sendDownUpKeyEvents(KeyEvent.KEYCODE_DEL);
-        capital();
+        look(box);
     }
 
     @Override
@@ -220,7 +242,7 @@ public final class Keyboard extends InputMethodService implements Keys.Listener 
         if (info.actionLabel != null) box.performEditorAction(info.actionId);
         else if (info.inputType == InputType.TYPE_NULL) sendDownUpKeyEvents(KeyEvent.KEYCODE_ENTER);
         else if (!sendDefaultEditorAction(true)) box.commitText("\n", 1);
-        capital();
+        look(box);
     }
 
     @Override
@@ -247,6 +269,7 @@ public final class Keyboard extends InputMethodService implements Keys.Listener 
             tapped = reply.word();
         }
         box.endBatchEdit();
+        look(box);
         String choices = Core.choices();
         if (choices.isEmpty()) return;
         if (secret) {
@@ -308,8 +331,9 @@ public final class Keyboard extends InputMethodService implements Keys.Listener 
     @Override
     public void onUpdateSelection(int oldStart, int oldEnd, int start, int end, int from, int to) {
         super.onUpdateSelection(oldStart, oldEnd, start, end, from, to);
+        selected = start != end;
         if (word.isEmpty()) {
-            if (keys != null) capital();
+            if (keys != null) look(getCurrentInputConnection());
         } else if (from < 0) {
             dropped = true;
         } else if (start != end || end != to) {

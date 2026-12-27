@@ -1,1 +1,7 @@
 Required Notice: Copyright 2026 Erpflow-dev (https://github.com/Erpflow-dev/avrojoy)
+
+The English words that the phone keyboard offers were made with tools/words.py from two lists in
+https://github.com/orgtre/google-books-ngram-frequency: 1grams_english.csv and 2grams_english.csv. Those come from the Google Books
+Ngram Corpus, version 3 (https://books.google.com/ngrams). Licence: Creative Commons Attribution 3.0,
+https://creativecommons.org/licenses/by/3.0/. Changed: only the words and their order were kept,
+some words left out, some added.

@@ -2,6 +2,7 @@
 
 #[cfg(target_os = "android")]
 mod android;
+mod offer;
 
 use avrojoy_text::bijoy::{Action, builtin_layouts, last_letter};
 use avrojoy_text::layout::key_code;
@@ -42,6 +43,11 @@ pub struct Board {
     typing: Typing,
     /// The underlined word.
     word: Vec<char>,
+    /// Does the box want words to be offered, and is the cursor at the end of one?
+    offers: bool,
+    /// Offered words behind those of the typing rules, and the letters before the cursor whose place they take.
+    more: Vec<String>,
+    stem: String,
 }
 
 impl Board {
@@ -49,7 +55,8 @@ impl Board {
     pub fn new(avro: bool, bijoy: bool, choices: &str) -> Board {
         let bijoy = bijoy && Config::default().bijoy;
         let config = Config { avro: avro || !bijoy, bijoy, ..Config::default() };
-        Board { typing: Typing::new(config, Mode::Avro(0), 0, suggest::parse_choices(choices)), word: Vec::new() }
+        let typing = Typing::new(config, Mode::Avro(0), 0, suggest::parse_choices(choices));
+        Board { typing, word: Vec::new(), offers: false, more: Vec::new(), stem: String::new() }
     }
 
     /// The part of `before` in front of our word. None when the word does not stand there any more.
@@ -112,14 +119,29 @@ impl Board {
         if key == BACK && !used {
             used = self.word.pop().is_some();
         }
+        older.extend(&self.word);
+        self.find(&older);
         self.reply(fresh, delete, !used, used)
+    }
+
+    /// Looks for words that fit to the text before the cursor.
+    fn find(&mut self, before: &str) {
+        self.more.clear();
+        if !self.offers || !self.typing.waiting().is_empty() {
+            return;
+        }
+        self.stem = offer::last_word(before).into();
+        let mine = |w: &str| self.typing.remembered(w);
+        let words = if self.typing.mode() == Mode::English { offer::english(before, mine) } else { offer::bangla(&self.stem, mine) };
+        self.more = words.into_iter().filter(|w| !self.typing.list().0.contains(w)).collect();
     }
 
     /// A tap on suggestion `i`. It also ends the word.
     pub fn pick(&mut self, i: usize, before: Option<&str>) -> Reply {
-        let (fresh, _) = self.look(before);
+        let (fresh, older) = self.look(before);
         let Some(word) = self.typing.list().0.get(i).map(|w| w.chars().collect()) else {
-            return self.reply(fresh, 0, false, true);
+            let word = i.checked_sub(self.typing.list().0.len()).and_then(|i| self.more.get(i)).cloned();
+            return self.put(fresh, older, word);
         };
         self.typing.pick(i, &mut Vec::new());
         self.word = word;
@@ -127,13 +149,29 @@ impl Board {
         self.reply(fresh, 0, true, true)
     }
 
+    /// An offered word takes the place of the letters it was offered for, if they still stand there.
+    fn put(&mut self, fresh: bool, older: String, word: Option<String>) -> Reply {
+        let text = older.chars().chain(self.word.iter().copied()).collect::<String>();
+        let Some(word) = word.filter(|_| offer::last_word(&text) == self.stem) else {
+            return self.reply(fresh, 0, false, true);
+        };
+        self.typing.remember(&word);
+        self.typing.forget();
+        let keep = text.len() - self.stem.len();
+        let ours = text.get(older.len()..keep).unwrap_or_default();
+        self.word = ours.chars().chain(word.chars()).collect();
+        let delete = older.get(keep..).unwrap_or_default().encode_utf16().count();
+        self.reply(fresh, delete, true, true)
+    }
+
     fn reply(&mut self, fresh: bool, delete: usize, over: bool, used: bool) -> Reply {
         let word = self.word.iter().collect();
         if over {
             self.word.clear();
+            self.more.clear();
         }
         let (list, chosen) = match self.typing.waiting() {
-            "" => (self.typing.list().0.to_vec(), self.typing.list().1),
+            "" => ([self.typing.list().0, &self.more].concat(), self.typing.list().1),
             sign => (vec![sign.into()], 0),
         };
         Reply { fresh, delete, word, over, used, list, chosen }
@@ -143,6 +181,7 @@ impl Board {
     pub fn end(&mut self) {
         self.typing.forget();
         self.word.clear();
+        self.more.clear();
     }
 
     fn mode_list(&self) -> Vec<Mode> {
@@ -181,6 +220,14 @@ impl Board {
             };
             row.chars().map(pair).collect()
         })
+    }
+
+    /// The words for what stands before the cursor, also where the person did not type it here. None: from now on
+    /// offer none, because the box does not want them or the cursor is inside a word.
+    pub fn offer(&mut self, before: Option<&str>) -> Reply {
+        self.offers = before.is_some();
+        self.find(before.unwrap_or_default());
+        self.reply(false, 0, false, true)
     }
 
     /// The remembered words as text, once after each new choice.
@@ -248,6 +295,18 @@ mod tests {
             let before = self.text();
             let r = self.board.pick(i, self.answers.then_some(before.as_str()));
             self.show(r)
+        }
+
+        /// The keyboard shows, or something was typed without the rules.
+        fn offer(&mut self) -> Reply {
+            let before = self.text();
+            self.board.offer(Some(&before))
+        }
+
+        /// Where in the row is this word?
+        fn tap(&mut self, r: &Reply, word: &str) -> Reply {
+            let i = r.list.iter().position(|w| w == word).unwrap_or_else(|| panic!("{word} is not in {:?}", r.list));
+            self.pick(i)
         }
 
         /// The last reply after these keys.
@@ -437,6 +496,118 @@ mod tests {
         assert_eq!((r.used, r.word.as_str(), r.list.len()), (false, "", 0));
         assert_eq!(p.board.rows()[0][0], (key('Q', "q"), Label { key: 'Q' as u32 | SHIFT, text: "Q".into() }));
         assert_eq!(p.board.rows().map(|r| r.len()), [10, 9, 7]);
+    }
+
+    #[test]
+    fn english_words_can_be_tapped() {
+        let mut p = Phone::new("English");
+        p.done = "Now upd".into();
+        let r = p.offer();
+        let r = p.tap(&r, "update");
+        assert_eq!((r.delete, r.word.as_str(), r.over, r.list.len()), (3, "update", true, 0));
+        assert_eq!(p.done, "Now update");
+        assert_eq!(p.board.new_choices().as_deref(), Some(" update\tupdate\n"));
+        p.done.push_str(" the ");
+        let r = p.offer();
+        p.tap(&r, "first");
+        assert_eq!(p.done, "Now update the first");
+    }
+
+    #[test]
+    fn tapped_words_come_first_next_time() {
+        let mut p = Phone::with("English", " though\tthough\n");
+        p.done = "th".into();
+        assert_eq!(p.offer().list[0], "though");
+        p.done = "Th".into();
+        let r = p.offer();
+        assert_eq!(r.list[0], "Though");
+        p.pick(0);
+        assert_eq!(p.board.new_choices(), None, "it is known already");
+    }
+
+    /// The person typed on while the finger was on the way to the word.
+    #[test]
+    fn an_offered_word_that_comes_too_late() {
+        let mut p = Phone::new("English");
+        p.done = "Now upd".into();
+        p.offer();
+        for now in ["Now updx", "Now ", "", "Now up"] {
+            p.done = now.into();
+            let r = p.pick(0);
+            assert_eq!((r.delete, r.word.as_str(), p.done.as_str()), (0, "", now));
+        }
+        p.answers = false;
+        assert_eq!(p.pick(0).delete, 0, "nothing is known, so nothing is erased");
+        assert_eq!(p.board.new_choices(), None);
+    }
+
+    #[test]
+    fn no_words_where_nobody_wants_them() {
+        for mode in Board::new(true, true, "").modes() {
+            let mut p = Phone::new(mode);
+            p.done = "upd".into();
+            assert_eq!(p.board.offer(None).list.len(), 0, "{mode}");
+        }
+        let mut p = Phone::new("Avro Phonetic");
+        p.offer();
+        assert!(p.keys("bangla").list.len() > 2);
+        p.board.end();
+        p.done = p.text() + " ";
+        p.word.clear();
+        p.board.offer(None);
+        assert_eq!(list(&p.keys("bangla")), ["বাংলা", "বাঙলা"], "its own words belong to the typing");
+    }
+
+    #[test]
+    fn avro_offers_longer_words() {
+        let mut p = Phone::new("Avro Phonetic");
+        p.offer();
+        let r = p.keys("bangla");
+        assert_eq!((&list(&r)[..2], r.chosen), (&["বাংলা", "বাঙলা"][..], 0));
+        let r = p.tap(&r, "বাংলাদেশ");
+        assert_eq!((r.word.as_str(), r.over, p.done.as_str()), ("বাংলাদেশ", true, "বাংলাদেশ"));
+        assert_eq!(p.board.new_choices().as_deref(), Some(" বাংলাদেশ\tবাংলাদেশ\n"));
+        // It is offered first of the longer ones, but never typed by itself.
+        p.done.push(' ');
+        p.offer();
+        let r = p.keys("bangla");
+        assert_eq!((r.word.as_str(), list(&r)[2]), ("বাংলা", "বাংলাদেশ"));
+        assert_eq!(p.key(SPACE).list.len(), 0);
+    }
+
+    #[test]
+    fn the_rest_of_an_older_bangla_word() {
+        let mut p = Phone::new("Avro Phonetic");
+        p.done = "আমি বাং".into();
+        let r = p.offer();
+        p.tap(&r, "বাংলা");
+        assert_eq!(p.done, "আমি বাংলা");
+    }
+
+    #[test]
+    fn bijoy_offers_words() {
+        if !Config::default().bijoy {
+            return;
+        }
+        let mut p = Phone::new("Bijoy Unicode");
+        p.offer();
+        let r = p.keys("gfm");
+        let r = p.tap(&r, "আমার");
+        assert_eq!((r.over, p.text().as_str()), (true, "আমার"));
+        // Half of the word was there before: বা, then the key of ং.
+        let mut p = Phone::new("Bijoy Unicode");
+        p.done = "১২বা".into();
+        p.offer();
+        let r = p.keys("Q");
+        assert_eq!(r.word, "ং");
+        let r = p.tap(&r, "বাংলাদেশ");
+        assert_eq!((r.delete, p.text().as_str()), (2, "১২বাংলাদেশ"));
+        // While a sign waits, only the sign shows.
+        let mut p = Phone::new("Bijoy Unicode");
+        p.done = "আম".into();
+        p.offer();
+        assert_eq!(list(&p.keys("d")), ["ি"]);
+        assert_eq!(list(&p.offer()), ["ি"]);
     }
 
     fn key(c: char, text: &str) -> Label {

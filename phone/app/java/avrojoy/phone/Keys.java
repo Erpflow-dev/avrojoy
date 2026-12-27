@@ -50,6 +50,9 @@ final class Keys extends LinearLayout {
     private final Look look;
     private final float dp = getResources().getDisplayMetrics().density;
     private final LinearLayout words;
+    /** What is in the row of words now. */
+    private List<String> shown = List.of();
+    private int picked = -1;
     private final LinearLayout[] rows = new LinearLayout[4];
     private String letters, mode, enter;
     private int page;
@@ -146,6 +149,9 @@ final class Keys extends LinearLayout {
 
     /** The row above the keys. `chosen` -1: a sign that waits for its letter. */
     void words(List<String> list, int chosen) {
+        if (list.equals(shown) && chosen == picked) return;
+        shown = List.copyOf(list);
+        picked = chosen;
         words.removeAllViews();
         for (int i = 0; i < list.size(); i++) words.addView(new WordView(getContext(), list.get(i), i, i == chosen), new LayoutParams(-2, -1));
         ((View) words.getParent()).scrollTo(0, 0);

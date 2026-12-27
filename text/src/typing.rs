@@ -217,6 +217,16 @@ impl Typing {
         self.picked |= o.picked;
     }
 
+    /// Remembers a tapped word that was no suggestion for typed letters. The space in front keeps the two kinds apart:
+    /// typed letters never have one.
+    pub fn remember(&mut self, word: &str) {
+        self.picked |= self.choices.insert(format!(" {}", word.to_lowercase()), word.into()).is_none();
+    }
+
+    pub fn remembered(&self, word: &str) -> bool {
+        self.choices.contains_key(&format!(" {}", word.to_lowercase()))
+    }
+
     /// The Bijoy sign that waits for its letter, or "".
     pub fn waiting(&self) -> &str {
         self.bijoy.as_ref().map_or("", Engine::waiting)

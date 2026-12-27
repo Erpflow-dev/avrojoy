@@ -32,7 +32,7 @@ fn dict() -> &'static Dict {
                     suffix.insert(e, b);
                 }
             } else {
-                index.push((key(line).into_boxed_str(), line));
+                index.push((sound(line).into_boxed_str(), line));
             }
         }
         index.sort_unstable();
@@ -42,7 +42,7 @@ fn dict() -> &'static Dict {
 
 /// A loose spelling key standing in for Avro's per-letter regex (0x509540, not fully decoded):
 /// letters phonetic typing can't tell apart fold together, and hasanta/joiners/ঁ/ঃ are optional.
-fn key(word: &str) -> String {
+pub fn sound(word: &str) -> String {
     word.chars()
         .filter_map(|c| {
             Some(match c {
@@ -65,13 +65,26 @@ fn key(word: &str) -> String {
 
 /// Dictionary words with the same spelling key as `bangla`.
 fn exact(bangla: &str) -> Vec<&'static str> {
-    let k = key(bangla);
+    let k = sound(bangla);
     if k.is_empty() {
         return Vec::new();
     }
     let idx = &dict().index;
     let start = idx.partition_point(|(x, _)| **x < *k);
     idx[start..].iter().take_while(|(x, _)| **x == *k).map(|(_, w)| *w).collect()
+}
+
+/// Words that sound like `stem` at their beginning. With each, how many longer words begin like it.
+pub fn starting(stem: &str) -> Vec<(&'static str, usize)> {
+    let k = sound(stem);
+    if k.is_empty() {
+        return Vec::new();
+    }
+    let idx = &dict().index;
+    let all = &idx[idx.partition_point(|(x, _)| **x < *k)..];
+    let all = &all[..all.partition_point(|(x, _)| x.starts_with(&*k))];
+    let longer = |i: usize| all[i..].partition_point(|(x, _)| x.starts_with(&*all[i].0)) - 1;
+    all.iter().enumerate().map(|(i, (_, w))| (*w, longer(i))).collect()
 }
 
 /// Join a dictionary word and a suffix as Avro does (0x60c1ac).
@@ -172,6 +185,16 @@ mod tests {
         assert!(words("bangla").iter().any(|w| w == "বাংলা"));
         assert!(words("sikkha").iter().any(|w| w == "শিক্ষা"));
         assert!(words("x".repeat(51).as_str()).is_empty());
+    }
+
+    #[test]
+    fn words_that_begin_like_this() {
+        let list = starting("ধন্যব");
+        let longer = |word: &str| list.iter().find(|(w, _)| *w == word).map(|(_, n)| *n);
+        assert!(longer("ধন্যবাদ") > longer("ধন্যবাদান্তে"), "{list:?}");
+        assert_eq!(longer("ধন্য"), None);
+        assert!(starting("সিক্ষ").iter().any(|(w, _)| *w == "শিক্ষক"), "letters that sound the same");
+        assert_eq!((starting(""), starting("\u{9cd}")), (Vec::new(), Vec::new()));
     }
 
     #[test]
