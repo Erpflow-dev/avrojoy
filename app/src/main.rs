@@ -9,11 +9,13 @@ mod hook;
 mod list;
 mod place;
 mod tray;
+mod ui;
 mod win;
 
 fn main() {
     match std::env::args().nth(1).as_deref() {
-        Some("--settings" | "--pad") => {} // these windows come with the next steps
+        Some("--settings") => ui::settings::open(),
+        Some("--pad") => {} // comes with the next step
         _ => win::run(),
     }
 }

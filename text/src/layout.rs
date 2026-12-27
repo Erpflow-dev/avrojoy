@@ -87,34 +87,26 @@ impl Layout {
     pub fn has_altgr(&self) -> bool {
         self.keys.iter().any(|(_, v)| !v[2].is_empty() || !v[3].is_empty())
     }
+}
 
-    /// Rows for the layout viewer: (key label, normal, shift).
-    pub fn rows(&self) -> Vec<Vec<(char, &str, &str)>> {
-        ["`1234567890-=", "QWERTYUIOP[]\\", "ASDFGHJKL;'", "ZXCVBNM,./"]
-            .iter()
-            .map(|row| {
-                row.chars()
-                    .filter_map(|c| {
-                        let code = match c {
-                            '`' => 0xC0,
-                            '-' => 0xBD,
-                            '=' => 0xBB,
-                            '[' => 0xDB,
-                            ']' => 0xDD,
-                            '\\' => 0xDC,
-                            ';' => 0xBA,
-                            '\'' => 0xDE,
-                            ',' => 0xBC,
-                            '.' => 0xBE,
-                            '/' => 0xBF,
-                            _ => c as u32,
-                        };
-                        let (_, v) = self.keys.iter().find(|(k, _)| *k == code)?;
-                        Some((c, v[0].as_str(), v[1].as_str()))
-                    })
-                    .collect()
-            })
-            .collect()
+/// The letter keys of a keyboard as they lie there, for a picture of a layout.
+pub const KEY_ROWS: [&str; 4] = ["`1234567890-=", "QWERTYUIOP[]\\", "ASDFGHJKL;'", "ZXCVBNM,./"];
+
+/// Windows' number for a key in `KEY_ROWS`.
+pub fn key_code(label: char) -> u32 {
+    match label {
+        '`' => 0xC0,
+        '-' => 0xBD,
+        '=' => 0xBB,
+        '[' => 0xDB,
+        ']' => 0xDD,
+        '\\' => 0xDC,
+        ';' => 0xBA,
+        '\'' => 0xDE,
+        ',' => 0xBC,
+        '.' => 0xBE,
+        '/' => 0xBF,
+        c => c as u32,
     }
 }
 
@@ -250,7 +242,8 @@ mod tests {
         assert_eq!(l[0].name, "Probhat");
         assert_eq!(l[0].text(0x51, false, false), Some("\u{9a6}")); // Q -> দ
         assert_eq!(l[0].text(0x31, true, false), Some("!"));
-        assert!(l.iter().all(|x| x.rows().iter().map(|r| r.len()).sum::<usize>() >= 40));
+        let letters = |x: &super::Layout| super::KEY_ROWS.concat().chars().filter(|c| x.text(super::key_code(*c), false, false).is_some()).count();
+        assert!(l.iter().all(|x| letters(x) >= 40), "{:?}", l.iter().map(letters).collect::<Vec<_>>());
     }
 
     #[test]

@@ -10,6 +10,7 @@ use std::sync::atomic::{AtomicBool, Ordering::Relaxed};
 use std::time::{Duration, Instant};
 use windows_sys::Win32::Foundation::{HWND, LPARAM, LRESULT, POINT, RECT, WPARAM};
 use windows_sys::Win32::Graphics::Gdi::ClientToScreen;
+use windows_sys::Win32::System::DataExchange::GetClipboardSequenceNumber;
 use windows_sys::Win32::UI::Input::KeyboardAndMouse::*;
 use windows_sys::Win32::UI::Shell::*;
 use windows_sys::Win32::UI::WindowsAndMessaging::*;
@@ -413,6 +414,29 @@ fn hides_and_comes_back() {
     q.ready();
     assert!(!visible(), "a hidden bar stays hidden at the next start");
     q.quit();
+}
+
+/// Settings only marks its window; the bar must not listen while such a window is in front, and a
+/// second start brings the first one forward.
+#[test]
+#[ignore = "opens the Settings window for a moment"]
+fn settings_opens_once_and_leaves_the_clipboard() {
+    let dir = std::env::temp_dir().join(format!("avrojoy-settings-{}", std::process::id()));
+    std::fs::create_dir_all(dir.join("Avrojoy")).unwrap();
+    let open = || Command::new(env!("CARGO_BIN_EXE_avrojoy")).arg("--settings").env("APPDATA", &dir).spawn().unwrap();
+    let window = || unsafe { FindWindowW(null(), wide("Avrojoy Settings").as_ptr()) };
+    let copies = unsafe { GetClipboardSequenceNumber() };
+    let mut first = open();
+    wait("the window", 10.0, || !window().is_null() && unsafe { !GetPropW(window(), wide("AvrojoyWindow").as_ptr()).is_null() });
+    pump(1500); // some rounds of drawing
+    let mut second = open();
+    wait("the second start to end", 5.0, || second.try_wait().unwrap().is_some());
+    assert!(first.try_wait().unwrap().is_none(), "the first window stays");
+    unsafe { PostMessageW(window(), WM_CLOSE, 0, 0) };
+    wait("the process to end with its window", 5.0, || first.try_wait().unwrap().is_some_and(|code| code.success()));
+    assert_eq!(copies, unsafe { GetClipboardSequenceNumber() }, "the clipboard was changed");
+    assert!(!dir.join("Avrojoy/settings.txt").exists(), "nothing was changed, so nothing is saved");
+    std::fs::remove_dir_all(&dir).unwrap();
 }
 
 #[test]

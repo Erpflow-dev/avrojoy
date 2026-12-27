@@ -94,10 +94,13 @@ pub fn program_in_front() -> Option<isize> {
     }
 }
 
+pub fn is_ours(hwnd: HWND) -> bool {
+    !unsafe { GetPropW(hwnd, win::wide(OWN_WINDOW).as_ptr()) }.is_null()
+}
+
 fn front(hwnd: HWND) -> Front {
-    let ours = unsafe { GetPropW(hwnd, win::wide(OWN_WINDOW).as_ptr()) };
     match class(hwnd).as_str() {
-        _ if !ours.is_null() => Front::Ours,
+        _ if is_ours(hwnd) => Front::Ours,
         crate::bar::CLASS => Front::Ours,
         "Shell_TrayWnd" | "NotifyIconOverflowWindow" | "TopLevelWindowForOverflowXamlIsland" => Front::Taskbar,
         _ => Front::Program(hwnd as isize),
