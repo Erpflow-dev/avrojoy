@@ -2,6 +2,7 @@
 
 mod clipboard;
 pub mod pad;
+mod picker;
 pub mod settings;
 
 use crate::draw::{self, Look};

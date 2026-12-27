@@ -125,6 +125,13 @@ pub mod tests {
         [(head + "\n").into_bytes(), body].concat()
     }
 
+    /// The list of a pack with these kinds and families. The files in it are no fonts, and gone.
+    pub fn pack(families: &[(&str, &str)]) -> Pack {
+        let files: Vec<_> = families.iter().enumerate().map(|(i, (kind, family))| (*kind, *family, format!("{i}.ttf"))).collect();
+        let files: Vec<_> = files.iter().map(|(kind, family, file)| (*kind, *family, file.as_str(), b"no font".as_slice())).collect();
+        Pack::open(&Temp::new(&make(&files)).0, 0).unwrap()
+    }
+
     /// The pack behind a made-up program: a Setup.
     pub fn setup(program: &[u8], pack: &[u8]) -> Vec<u8> {
         [program, pack, &(program.len() as u64).to_le_bytes(), b"AVROJOY1"].concat()

@@ -132,8 +132,8 @@ pub fn remove_added(place: &Place) -> Vec<PathBuf> {
 /// A line of Bangla in a font that need not be installed: how much ink each pixel gets, row by row.
 pub fn sample(font: &[u8], family: &str, kind: Kind, (width, height): (i32, i32), letters: i32) -> Option<Vec<u8>> {
     let text = match kind {
-        Kind::Unicode => "আমার সোনার বাংলা, আমি তোমায় ভালোবাসি",
-        Kind::Bijoy => "Avgvi †mvbvi evsjv, Avwg †Zvgvq fv‡jvevwm",
+        Kind::Unicode => "আমার সোনার বাংলা",
+        Kind::Bijoy => "Avgvi †mvbvi evsjv",
     };
     let mut count = 0;
     unsafe {
@@ -156,7 +156,7 @@ pub fn sample(font: &[u8], family: &str, kind: Kind, (width, height): (i32, i32)
             SetTextColor(dc, 0xFFFFFF);
             SetBkMode(dc, TRANSPARENT as i32);
             let mut all = RECT { left: 0, top: 0, right: width, bottom: height };
-            DrawTextW(dc, wide(text).as_ptr(), -1, &mut all, DT_SINGLELINE | DT_VCENTER | DT_NOPREFIX);
+            DrawTextW(dc, wide(text).as_ptr(), -1, &mut all, DT_SINGLELINE | DT_VCENTER | DT_NOPREFIX | DT_NOCLIP);
             GdiFlush();
             out = Some(std::slice::from_raw_parts(dots.cast::<u32>(), (width * height) as usize).iter().map(|&p| p as u8).collect());
         }

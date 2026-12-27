@@ -1,7 +1,9 @@
-//! The Settings window: Keyboards, Typing, Layouts. Every change is saved at once.
+//! The Settings window: Keyboards, Typing, Fonts, Layouts. Every change is saved at once.
 
+use super::picker::{Job, Picker};
 use super::{arg, bangla, dress};
 use crate::files::{self, Settings, Theme, shortcut_text};
+use crate::pack::Pack;
 use crate::win;
 use avrojoy_text::bijoy::{self, Shortcut};
 use avrojoy_text::layout::{self, KEY_ROWS, key_code};
@@ -11,7 +13,7 @@ use windows_sys::Win32::Foundation::ERROR_FILE_NOT_FOUND;
 use windows_sys::Win32::System::Registry::*;
 use windows_sys::Win32::UI::WindowsAndMessaging::PostMessageW;
 
-const PAGES: [&str; 3] = ["Keyboards", "Typing", "Layouts"];
+const PAGES: [&str; 4] = ["Keyboards", "Typing", "Fonts", "Layouts"];
 
 struct Window {
     page: usize,
@@ -22,6 +24,9 @@ struct Window {
     /// 0-4 = Avro's fixed layouts, then Bijoy.
     layout: usize,
     bijoy: Option<bijoy::Layout>,
+    /// Opened with the Fonts page. Err: the file with the fonts cannot be read.
+    fonts: Option<Result<Picker, ()>>,
+    adding: bool,
 }
 
 pub fn open() {
@@ -38,6 +43,8 @@ pub fn open() {
             error: None,
             layout: number("--layout"),
             bijoy: bijoy::builtin_layouts().pop(), // the last one is Unicode
+            fonts: None,
+            adding: false,
         },
     )
 }
@@ -68,6 +75,9 @@ impl eframe::App for Window {
             ui.add_space(6.0);
             if let Some(e) = &self.error {
                 ui.colored_label(ui.visuals().error_fg_color, format!("Could not save: {e}"));
+            }
+            if self.page == 2 {
+                return self.fonts(ui); // its list scrolls by itself
             }
             egui::ScrollArea::vertical().auto_shrink(false).show(ui, |ui| match self.page {
                 0 => self.keyboards(ui),
@@ -153,6 +163,32 @@ impl Window {
         for (theme, name) in [(Theme::Auto, "Same as Windows"), (Theme::Light, "Light"), (Theme::Dark, "Dark")] {
             ui.radio_value(&mut self.now.theme, theme, name);
         }
+    }
+
+    fn fonts(&mut self, ui: &mut Ui) {
+        title(ui, "Fonts");
+        let file = std::env::current_exe().unwrap_or_default().with_file_name("fonts.pack");
+        let picker = match self.fonts.get_or_insert_with(|| Pack::open(&file, 0).map(Picker::new).map_err(drop)) {
+            Ok(picker) => picker,
+            Err(()) => return drop(ui.label("The font file is missing or damaged. Run Avrojoy Setup again.")),
+        };
+        let working = matches!(picker.state(), Job::Working { .. });
+        if self.adding && !working {
+            picker.look();
+            self.adding = false;
+        }
+        egui::Panel::bottom("add fonts").frame(egui::Frame::new()).show_separator_line(false).show(ui, |ui| {
+            ui.add_space(8.0);
+            picker.progress(ui);
+            ui.horizontal(|ui| {
+                if ui.add_enabled(!working && !picker.chosen().is_empty(), Button::new("Add fonts")).clicked() {
+                    picker.start();
+                    self.adding = true;
+                }
+                ui.label(RichText::new(picker.sum()).small().weak());
+            });
+        });
+        ui.add_enabled_ui(!working, |ui| picker.ui(ui));
     }
 
     fn layouts(&mut self, ui: &mut Ui) {
