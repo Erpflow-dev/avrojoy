@@ -48,7 +48,7 @@ pub struct Layout {
 }
 
 /// What the engine wants typed into the focused program, in order.
-#[derive(Debug, PartialEq)]
+#[derive(Clone, Debug, PartialEq)]
 pub enum Action {
     Text(String),
     Backspace,

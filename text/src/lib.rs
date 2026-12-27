@@ -5,3 +5,4 @@ pub mod bijoy;
 pub mod layout;
 pub mod phonetic;
 pub mod suggest;
+pub mod typing;
