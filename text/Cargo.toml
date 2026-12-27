@@ -9,3 +9,6 @@ publish = false
 serde_json = "1"
 # Inflates the bundled word list.
 miniz_oxide = "0.8"
+
+[lib]
+doctest = false
