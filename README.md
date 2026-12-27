@@ -2,7 +2,7 @@
 <h1 align="center">Avrojoy</h1>
 <p align="center">Avro and Bijoy style Bangla typing in one small app.<br>অভ্র ও বিজয়, এক অ্যাপে।</p>
 
-**Status: the typing app and the Word buttons are being tested. There is nothing to download yet.** Fonts and Setup come next.
+**Status: the typing app, the Word buttons and Setup are being tested. There is nothing to download yet.**
 
 ## What it is meant to do
 
@@ -48,6 +48,26 @@ For a 32-bit Word add `--target i686-pc-windows-msvc` to the first line, and
 
 The same script with `-Remove` takes the tab away. What was tested is in [docs/checks/word.md](docs/checks/word.md).
 
+### Setup
+
+One file that installs, updates and removes Avrojoy for you alone, without administrator rights, and adds only the
+Bangla fonts you tick. It needs Python 3 to build, and `rustup target add i686-pc-windows-msvc` for a 32-bit Word:
+
+```
+cargo build --release -p avrojoy
+cargo build -p avrojoy_word --profile word
+cargo build -p avrojoy_word --profile word --target i686-pc-windows-msvc
+python tools/setup.py target/release/avrojoy.exe target/word/avrojoy_word.dll target/i686-pc-windows-msvc/word/avrojoy_word.dll AvrojoySetup.exe --free
+```
+
+- The file is not signed, so Windows may warn about an unknown publisher.
+- `AvrojoySetup.exe --quiet` installs without a window. To remove Avrojoy, use Installed apps in Windows.
+- On Windows 7, 8 and Windows 10 before version 1809, Windows asks for an administrator when fonts are added.
+- In it are 19 free Bangla fonts, unchanged: AdorshoLipi, AponaLohit, Bangla, BenSen, BenSenHandwriting, Ekushey Lohit,
+  Jamrul, Kalpurush, Mitra Mono, Mukti, MuktiNarrow, Nikosh (five of them), Sagar, Siyam Rupali and SolaimanLipi. Whose they are
+  and their licences: [fonts/free/Licences.txt](fonts/free/Licences.txt).
+- What was tested is in [docs/checks/setup.md](docs/checks/setup.md).
+
 ## Licence: non-commercial use only
 
 Avrojoy is free, and it is not a commercial project. You may use, share and change it for any non-commercial purpose,
@@ -55,7 +75,8 @@ such as personal use, study, teaching, charity or government work. **Nobody may 
 purposes.** The full terms are in [LICENSE](LICENSE) (PolyForm Noncommercial 1.0.0).
 
 Parts that come from other projects keep their own licences. Files based on Avro Keyboard are marked as
-Mozilla Public License 2.0, because their authors chose that.
+Mozilla Public License 2.0, because their authors chose that. The fonts in `fonts/free` belong to their makers and have
+licences of their own.
 
 ## Credits
 

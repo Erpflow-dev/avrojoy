@@ -13,6 +13,8 @@ import struct
 import sys
 import zlib
 
+import licences
+
 FONTS = pathlib.Path(__file__).resolve().parent.parent / "fonts"
 MARK = b"AVROJOY1"
 
@@ -103,7 +105,8 @@ def main():
     if program.endswith(MARK):
         sys.exit(f"{words[0]} is already a Setup")
     everything = list(files([FONTS / "free"] if "--free" in sys.argv else [FONTS / "free", FONTS / "private"]))
-    everything.append(("text", "", "Licences.txt", (FONTS / "free" / "Licences.txt").read_bytes()))
+    notices = (FONTS / "free" / "Licences.txt").read_text("utf-8") + "\n\n" + licences.text()
+    everything.append(("text", "", "Licences.txt", notices.replace("\n", "\r\n").encode("utf-8-sig")))
     everything += [word(words[1], 0x8664, "word64"), word(words[2], 0x14C, "word32")]
     result = pathlib.Path(words[3])
     result.write_bytes(program + pack(everything) + struct.pack("<Q", len(program)) + MARK)

@@ -198,7 +198,7 @@ pub fn sample(font: &[u8], family: &str, kind: Kind, (width, height): (i32, i32)
     };
     let mut count = 0;
     unsafe {
-        let loaded = AddFontMemResourceEx(font.as_ptr().cast(), font.len() as u32, null(), &mut count);
+        let loaded = AddFontMemResourceEx(font.as_ptr().cast(), font.len() as u32, null(), &raw mut count);
         if loaded.is_null() {
             return None;
         }
@@ -357,7 +357,7 @@ mod tests {
         add(&place, &pack, &pack.families[0]).unwrap();
         let file = added(&place).remove(0);
         let in_use = std::fs::OpenOptions::new().read(true).share_mode(1).open(&file).unwrap(); // others may only read
-        assert_eq!(remove_added(&place), [file.clone()]);
+        assert_eq!(remove_added(&place), std::slice::from_ref(&file));
         assert_eq!((std::fs::read(&file).unwrap(), t.values().len(), have("MuktiNarrow")), (mukti, 1, true));
         drop(in_use);
         assert!(remove_added(&place).is_empty() && t.values().is_empty() && !file.exists());

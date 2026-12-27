@@ -79,7 +79,7 @@ checksum = "107d767ae7f210ff0fc54d5c3a5b82d419af40bac5d038cc0a8a85c1c9720d0c"
 
 [[package]]
 name = "avrojoy"
-version = "0.1.0"
+version = "0.2.0"
 dependencies = [
  "avrojoy_text",
  "eframe",
@@ -92,7 +92,7 @@ dependencies = [
 
 [[package]]
 name = "avrojoy_text"
-version = "0.1.0"
+version = "0.2.0"
 dependencies = [
  "miniz_oxide 0.8.9",
  "serde_json",
@@ -100,7 +100,7 @@ dependencies = [
 
 [[package]]
 name = "avrojoy_word"
-version = "0.1.0"
+version = "0.2.0"
 dependencies = [
  "avrojoy_text",
  "windows",
