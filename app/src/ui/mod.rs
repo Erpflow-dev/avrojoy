@@ -1,6 +1,7 @@
 //! The bigger windows. Each runs in its own process, so the always-running bar stays small.
 
 mod clipboard;
+pub mod pad;
 pub mod settings;
 
 use crate::draw::{self, Look};
