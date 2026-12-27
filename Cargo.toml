@@ -1,5 +1,5 @@
 [workspace]
-members = ["text"]
+members = ["text", "app"]
 resolver = "3"
 
 # Small and fast: size-optimised, one codegen unit, no symbols.
