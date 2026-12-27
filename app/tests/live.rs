@@ -79,6 +79,8 @@ struct Live {
     window: HWND,
     edit: HWND,
     mouse: POINT,
+    /// Milliseconds after every key.
+    pause: u64,
 }
 
 impl Live {
@@ -108,7 +110,7 @@ impl Live {
             let edit = CreateWindowExW(0, wide("EDIT").as_ptr(), null(), style, 0, 0, r.right, r.bottom, window, null_mut(), null_mut(), null());
             (window, edit)
         };
-        let mut live = Live { child, dir, window, edit, mouse };
+        let mut live = Live { child, dir, window, edit, mouse, pause: 15 };
         pump(100);
         live.click(250, 120); // a real click makes our window the active one
         wait("the test window to become active", 3.0, || unsafe { GetForegroundWindow() } == window);
@@ -130,7 +132,7 @@ impl Live {
         let extended = matches!(vk, VK_RMENU | VK_RCONTROL | VK_UP | VK_DOWN | VK_LEFT | VK_RIGHT | VK_HOME | VK_END);
         let up = if up { KEYEVENTF_KEYUP } else { 0 };
         send_input(key_input(vk, up | if extended { KEYEVENTF_EXTENDEDKEY } else { 0 }));
-        pump(15);
+        pump(self.pause);
     }
 
     /// The last key, with the others held down.
@@ -163,7 +165,7 @@ impl Live {
     }
 
     fn shown(&self) -> String {
-        let mut b = [0u16; 500];
+        let mut b = [0u16; 4000];
         let n = unsafe { GetWindowTextW(self.edit, b.as_mut_ptr(), b.len() as i32) };
         String::from_utf16_lossy(&b[..n as usize])
     }
@@ -293,6 +295,26 @@ fn list_shows_under_the_cursor() {
     t.expect("শিক্ষা ");
     let choices = t.dir.join("Avrojoy/choices.txt");
     wait("the pick to be saved", 3.0, || std::fs::read_to_string(&choices).unwrap_or_default().contains("শিক্ষা"));
+    t.quit();
+}
+
+/// 200 words as fast as the program takes them: no letter lost or out of order, and little memory.
+#[test]
+#[ignore = "types on the real keyboard for some seconds"]
+fn types_fast_and_stays_small() {
+    let mut t = Live::start("fast", "shown=0\ntold=1\n");
+    t.pause = 4;
+    t.keys(&[F12]);
+    for _ in 0..50 {
+        t.text("ami banglay gan gai ");
+    }
+    let id = t.child.id();
+    let ask = format!("(Get-CimInstance Win32_PerfRawData_PerfProc_Process -Filter 'IDProcess={id}').WorkingSetPrivate");
+    let out = Command::new("powershell").args(["-NoProfile", "-Command", &ask]).output().unwrap().stdout;
+    let mb = String::from_utf8_lossy(&out).trim().parse::<f64>().unwrap() / 1024.0 / 1024.0;
+    println!("memory after 200 words: {mb:.1} MB");
+    t.expect(&"আমি বাংলা\u{9df} গান গাই ".repeat(50));
+    assert!(mb <= 25.0, "{mb:.1} MB is more than the planned 25");
     t.quit();
 }
 

@@ -18,12 +18,13 @@ thread_local! {
     static ICON: Cell<HICON> = const { Cell::new(null_mut()) };
 }
 
-/// Copies text into one of Windows' fixed boxes, cut to fit, with a zero at the end.
-fn put(to: &mut [u16], text: &str) {
-    let last = to.len() - 1;
-    for (to, c) in to[..last].iter_mut().zip(text.encode_utf16()) {
+/// Text for one of Windows' fixed boxes, cut to fit, with a zero at the end.
+fn boxed<const N: usize>(text: &str) -> [u16; N] {
+    let mut to = [0; N];
+    for (to, c) in to[..N - 1].iter_mut().zip(text.encode_utf16()) {
         *to = c;
     }
+    to
 }
 
 fn data() -> NOTIFYICONDATAW {
@@ -38,7 +39,7 @@ pub fn show() {
     d.uFlags = NIF_ICON | NIF_MESSAGE | NIF_TIP;
     d.uCallbackMessage = win::TRAY;
     d.hIcon = icon(mode);
-    put(&mut d.szTip, &format!("Avrojoy - {}", mode_name(mode)));
+    d.szTip = boxed(&format!("Avrojoy - {}", mode_name(mode)));
     unsafe {
         if Shell_NotifyIconW(NIM_MODIFY, &d) == 0 {
             Shell_NotifyIconW(NIM_ADD, &d);
@@ -62,8 +63,8 @@ pub fn tell_once() {
     let mut d = data();
     d.uFlags = NIF_INFO;
     d.dwInfoFlags = NIIF_INFO;
-    put(&mut d.szInfoTitle, "Avrojoy");
-    put(&mut d.szInfo, "Avrojoy is still running. Click this icon to switch, right-click for more.");
+    d.szInfoTitle = boxed("Avrojoy");
+    d.szInfo = boxed("Avrojoy is still running. Click this icon to switch, right-click for more.");
     unsafe { Shell_NotifyIconW(NIM_MODIFY, &d) };
 }
 
