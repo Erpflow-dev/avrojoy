@@ -12,7 +12,7 @@ import sys
 OUT = pathlib.Path(__file__).resolve().parent.parent / "phone" / "core" / "src"
 # Pieces of words, and words that nobody wants to be offered.
 NOT = set("""bbe don une ist re ca da er op mo bi yi hu dis ain non gen sec sur chi mar dem café Halseth LORD shit fuck fucking cock dick
-bitch negro bastard pussy ass anal cum penis crap damn damned rape""".split())
+bitch negro bastard pussy ass anal cum penis crap damn damned rape hell vaginal""".split())
 # The lists cut "don't" into two words, so these are ours. They go among the most common words.
 SHORT = """don't I'm it's that's can't didn't I'll you're I've he's won't there's let's isn't doesn't wasn't what's we're they're she's
 I'd you'll we'll wouldn't couldn't you've aren't we've haven't here's shouldn't who's where's how's hasn't weren't hadn't they've

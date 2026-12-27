@@ -8,6 +8,10 @@ only for a short time:** its owner installed it, typed English in a chat app and
 | All checks of `phone/check`, on both phones | all pass | 47 of 47 on both |
 | English, Avro, Bijoy | whole sentences are right, with joined letters and signs | pass |
 | Suggestions | a tap puts the word in and is remembered; a sentence sign takes the place of the space after it | pass |
+| Offered words, English | the rest of the word, a correction, the next word; also at the end of an older word and in a web page | pass |
+| Offered words, Avro and Bijoy | the rest of the word; while a Bijoy sign waits for its letter, only the sign | pass |
+| Where no words may be offered | password, e-mail and address boxes, boxes that ask for none, inside a word, a selected part | pass |
+| Rude words | none is offered unasked | failed (the big Bangla list had some, `খান` led to one), corrected, pass |
 | Text boxes that change what is typed: capitals only, three letters at most, web pages | nothing doubled, nothing lost | pass |
 | Tap elsewhere in the middle of a word, type over a selection, turn the phone, leave and come back | the word stays as it is, once | pass |
 | Turn the phone in an app that turns its own page | the keys stay | failed (the keyboard was empty), corrected, pass |
@@ -18,8 +22,8 @@ only for a short time:** its owner installed it, typed English in a chat app and
 | 320 dp wide with the largest text, also sideways | every letter is inside its key; half of a sideways screen stays free | pass, measured in pictures |
 | Contacts, Messages, search in Android's settings | Bangla arrives, the Enter key says Next, Done or Search | pass; nothing was saved or sent |
 | Screen reader TalkBack, Android 17 | has a name for each key, types when the finger leaves it | failed (wanted a second tap), corrected, pass; the voice itself was not listened to |
-| From the finger to the letter, 200 keys | 30 ms or less | half within 5 to 7 ms (Android 17) and 8 to 17 ms (Android 9); nine of ten within 15 to 24 ms and, slower than wanted, 29 to 87 ms |
-| Memory of the keyboard | 60 MB or less | 34 MB (Android 9), 44 MB (Android 17) |
+| From the finger to the letter, 200 keys | 30 ms or less | half within 4 to 7 ms (Android 17) and 8 to 17 ms (Android 9); nine of ten within 13 to 24 ms and, slower than wanted, 29 to 87 ms |
+| Memory of the keyboard | 60 MB or less | 34 to 44 MB (Android 9), 38 to 52 MB (Android 17); it does not grow with typing or with 36 boxes opened one after the other |
 | Size of the app file | 5 MB or less | 2.6 MB |
 | Permissions | none, also not for the internet | none |
 | Name or path of the builder in the file | none | none |

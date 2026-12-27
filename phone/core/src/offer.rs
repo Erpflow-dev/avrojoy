@@ -10,6 +10,9 @@ const ENGLISH: &str = include_str!("english.txt");
 const PAIRS: &str = include_str!("pairs.txt");
 /// Everyday words, roughly in the order in which one needs them. The big word list does not know which are common.
 const BANGLA: &str = include_str!("bangla.txt");
+/// The big word list has these too. Nobody is offered them, nor longer words made of them.
+const RUDE: [&str; 13] =
+    ["খানকি", "খানকী", "মাগি", "মাগী", "হারামজাদ", "হারামি", "হারামী", "বেশ্যা", "জারজ", "পোঁদ", "চুদ", "চোদ", "ভোদা"];
 /// How many words to offer.
 const MOST: usize = 5;
 /// For the start of a sentence, and where nothing better is known.
@@ -31,7 +34,7 @@ fn first<T: Ord>(mut found: Vec<T>, word: impl Fn(&T) -> String) -> Vec<String> 
     found.sort_unstable();
     let mut out: Vec<String> = Vec::new();
     for w in found.iter().map(word) {
-        if out.len() < MOST && !out.contains(&w) {
+        if out.len() < MOST && !out.contains(&w) && !RUDE.iter().any(|rude| w.starts_with(rude)) {
             out.push(w);
         }
     }
@@ -75,15 +78,19 @@ pub fn english(before: &str, mine: impl Fn(&str) -> bool) -> Vec<String> {
     if typed.is_empty() {
         return next(before);
     }
+    if before[..before.len() - last_word(before).len()].ends_with(char::is_numeric) {
+        return Vec::new(); // 4th
+    }
     let long = typed.len();
     let known = ENGLISH.lines().any(|w| w.eq_ignore_ascii_case(&typed));
+    let quoted = typed.ends_with('\''); // or the first half of "don't"
     let kind = |w: &str| {
-        if w.len().abs_diff(long) < 2 && letters(w).eq(letters(&typed)) {
+        if !quoted && w.len().abs_diff(long) < 2 && letters(w).eq(letters(&typed)) {
             Some(0)
         } else if w.as_bytes().get(..long).is_some_and(|start| start.eq_ignore_ascii_case(typed.as_bytes())) {
             Some(1)
         } else {
-            (long > 2 && !known && w.len().abs_diff(long) < 2 && slip(w, &typed)).then_some(2)
+            (long > 2 && !known && !quoted && w.len().abs_diff(long) < 2 && slip(w, &typed)).then_some(2)
         }
     };
     let found = ENGLISH.lines().enumerate().filter_map(|(i, w)| Some((kind(w)?, i, w)));
@@ -93,11 +100,11 @@ pub fn english(before: &str, mine: impl Fn(&str) -> bool) -> Vec<String> {
 
 fn next(before: &str) -> Vec<String> {
     let text = before.trim_end();
+    if !text.is_empty() && text.len() == before.len() {
+        return Vec::new(); // right behind a number or a sign
+    }
     if text.is_empty() || text.ends_with(['.', '!', '?']) || before.ends_with('\n') {
         return START.map(String::from).into();
-    }
-    if text.len() == before.len() {
-        return Vec::new(); // right behind a number or a sign
     }
     let last = last_word(text);
     let after = PAIRS.lines().filter_map(|l| l.split_once(' ')).find(|(word, _)| word.eq_ignore_ascii_case(last));
@@ -123,6 +130,9 @@ pub fn bangla(stem: &str, mine: impl Fn(&str) -> bool) -> Vec<String> {
         return exact;
     }
     let sound = suggest::sound(stem);
+    if sound.is_empty() {
+        return exact; // signs without a letter
+    }
     words(&|w| suggest::sound(w).starts_with(&sound))
 }
 
@@ -189,6 +199,14 @@ mod tests {
     }
 
     #[test]
+    fn a_closing_quotation_mark_stays() {
+        for typed in ["'suggest'", "dogs'", "teh’"] {
+            assert!(en(typed).is_empty(), "{typed}");
+        }
+        assert_eq!(en("don'")[0], "don't");
+    }
+
+    #[test]
     fn english_wrong_letter() {
         for (typed, want) in [("teh", "the"), ("recieve", "receive"), ("becuase", "because"), ("dont", "don't"), ("Im", "I'm"), ("freind", "friend"), ("definately", "definitely"), ("tomorow", "tomorrow")] {
             assert_eq!(en(typed).first().map(String::as_str), Some(want), "{typed}");
@@ -198,9 +216,20 @@ mod tests {
 
     #[test]
     fn no_rude_words() {
-        for word in ["fuck", "shit", "bitch", "ass", "anal", "cum", "penis", "crap", "damn", "damned", "rape"] {
-            assert!(!ENGLISH.lines().any(|w| w == word), "{word}");
+        for word in ["fuck", "shit", "bitch", "ass", "anal", "cum", "penis", "crap", "damn", "damned", "rape", "hell", "vaginal"] {
+            assert!(!ENGLISH.lines().chain(PAIRS.split_whitespace()).any(|w| w == word), "{word}");
         }
+    }
+
+    /// খান is a name: nobody who types it wants to see খানকি.
+    #[test]
+    fn no_rude_bangla_words() {
+        for stem in ["খান", "খানক", "মাগ", "হারাম", "বেশ্", "জার", "পোঁ", "চুদ", "চোদ"] {
+            for word in bn(stem) {
+                assert!(!RUDE.iter().any(|rude| word.starts_with(rude)), "{stem}: {word}");
+            }
+        }
+        has(&bn("খান"), "খানা");
     }
 
     #[test]
@@ -212,7 +241,9 @@ mod tests {
             assert_eq!(en(start), ["I", "The", "It"], "{start:?}");
         }
         assert!(en("nobody knows this wordxyz ").len() >= 3, "the row is not left empty");
-        assert!(en("12").is_empty());
+        for close in ["12", "It works.", "Hi!", "www.", "4th", "It works.\u{200d}"] {
+            assert!(en(close).is_empty(), "{close:?}: no space, no next word");
+        }
         assert!(en("me@").is_empty());
         // Never the same word twice.
         for before in ["the ", "to ", "and ", "of "] {
@@ -241,7 +272,9 @@ mod tests {
         }
         assert!(bn("আ").is_empty(), "one letter says too little");
         assert!(bn("").is_empty());
-        assert!(bn("ঢ়ঢ়ঢ়").is_empty());
+        for nothing in ["ঢ়ঢ়ঢ়", "্্", "ঁঁ", "\u{200c}\u{200d}"] {
+            assert!(bn(nothing).is_empty(), "{nothing}");
+        }
         let list = bn("বাংলা");
         assert!(list.len() <= 5 && !list.contains(&"বাংলা".into()), "{list:?}");
     }

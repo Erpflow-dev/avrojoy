@@ -131,7 +131,8 @@ impl Board {
             return;
         }
         self.stem = offer::last_word(before).into();
-        let mine = |w: &str| self.typing.remembered(w);
+        let tapped = self.typing.remembered();
+        let mine = |w: &str| !tapped.is_empty() && (tapped.contains(w) || w.is_ascii() && tapped.contains(&*w.to_ascii_lowercase()));
         let words = if self.typing.mode() == Mode::English { offer::english(before, mine) } else { offer::bangla(&self.stem, mine) };
         self.more = words.into_iter().filter(|w| !self.typing.list().0.contains(w)).collect();
     }
@@ -545,8 +546,12 @@ mod tests {
     fn no_words_where_nobody_wants_them() {
         for mode in Board::new(true, true, "").modes() {
             let mut p = Phone::new(mode);
-            p.done = "upd".into();
+            p.done = if mode == "English" { "upd" } else { "আম" }.into();
+            assert_ne!(p.offer().list.len(), 0, "{mode}");
             assert_eq!(p.board.offer(None).list.len(), 0, "{mode}");
+            if mode.starts_with("Bijoy") {
+                assert_eq!(p.keys("f").list.len(), 0, "{mode}");
+            }
         }
         let mut p = Phone::new("Avro Phonetic");
         p.offer();

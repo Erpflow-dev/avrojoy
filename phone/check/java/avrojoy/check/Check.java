@@ -262,6 +262,13 @@ public final class Check extends Instrumentation {
         write("I sugg", 6, 6);
         tap("suggest");
         expect("I suggest ");
+        // In the middle of a text the space or the sign is there already.
+        write("I recieve it", 9, 9);
+        tap("receive");
+        expect("I receive it");
+        write("I recieve. It", 9, 9);
+        tap("receive");
+        expect("I receive. It");
         box(ENGLISH, TEXT, 0, "web");
         tap("S", "u", "g", "Suggest"); // a web page asks for a capital at the start
         expect("Suggest ");
@@ -286,6 +293,20 @@ public final class Check extends Instrumentation {
         expect("আমার সে");
     }
 
+    /** The first letters are no longer underlined, the last one is. The word takes the place of both. */
+    public void word_over_older_letters() {
+        for (String kind : List.of("", "web")) {
+            box(AVRO, TEXT, 0, kind);
+            type("ama");
+            tap("Space", "Backspace", "r", "আমারও");
+            expect("আমারও ");
+            if (!modes().contains(BIJOY)) continue;
+            box(BIJOY, TEXT, 0, kind);
+            tap("ক", "Space", "Backspace", "া", "Shift", "র্"); // this sign goes in front of the older letter
+            expect("র্কা");
+        }
+    }
+
     public void no_words_where_nobody_wants_them() {
         for (int type : new int[] {TEXT | InputType.TYPE_TEXT_FLAG_NO_SUGGESTIONS, TEXT | InputType.TYPE_TEXT_VARIATION_EMAIL_ADDRESS,
                 TEXT | InputType.TYPE_TEXT_VARIATION_URI, TEXT | InputType.TYPE_TEXT_VARIATION_PASSWORD,
@@ -306,8 +327,22 @@ public final class Check extends Instrumentation {
         box(ENGLISH, TEXT, 0);
         write("suggest", 3, 3);
         row();
-        write("suggest", 0, 3);
+        write("suggest", 4, 7);
         row();
+        write("don't", 3, 3);
+        row();
+        // Typed over a selection: there are words again.
+        box(AVRO, TEXT, 0);
+        write("ab", 0, 2);
+        type("bang");
+        until("words", () -> words().contains("বাংলা"));
+        if (modes().contains(BIJOY)) {
+            box(BIJOY, TEXT | InputType.TYPE_TEXT_FLAG_NO_SUGGESTIONS, 0);
+            tap("্", "া", "ম");
+            expect("আম");
+            row();
+        }
+        box(ENGLISH, TEXT, 0);
         write("suggest it", 3, 3);
         type("x");
         expect("sugxgest it");
@@ -496,7 +531,13 @@ public final class Check extends Instrumentation {
 
     /** From the finger leaving the key to the letter in the box. The goal is 30 ms on a real phone; here is a slow simulated one. */
     public void typing_is_fast() {
-        box(AVRO, TEXT, 0);
+        // Each of these keys changes the text. Many words begin with প্র, স্ and ক্.
+        fast(AVRO, "amar bangla likhi ekhane prita stri krira ");
+        fast(ENGLISH, "suggest the next words please ");
+    }
+
+    private void fast(String mode, String text) {
+        box(mode, TEXT, 0);
         long[] changed = {0};
         runOnMainSync(() -> Box.now.text.addTextChangedListener(new TextWatcher() {
             @Override
@@ -513,8 +554,8 @@ public final class Check extends Instrumentation {
         List<Long> times = new ArrayList<>();
         Map<String, Rect> keys = new HashMap<>();
         for (int i = 0; i < 200; i++) {
-            char c = "amar bangla likhi ekhane ".charAt(i % 25); // each of these keys changes the text
-            Rect key = keys.computeIfAbsent(c == ' ' ? "Space, " + AVRO : "" + c, this::key);
+            char c = text.charAt(i % text.length());
+            Rect key = keys.computeIfAbsent(c == ' ' ? this.mode : "" + c, this::key);
             long start = SystemClock.uptimeMillis();
             touch(start, MotionEvent.ACTION_DOWN, key);
             long up = SystemClock.uptimeMillis();
@@ -523,7 +564,7 @@ public final class Check extends Instrumentation {
             times.add(changed[0] - up);
         }
         times.sort(null);
-        say("       200 keys: half within " + times.get(100) + " ms, nine of ten within " + times.get(180) + " ms");
+        say("       200 keys, " + mode + ": half within " + times.get(100) + " ms, nine of ten within " + times.get(180) + " ms");
         if (times.get(100) > 100) throw new AssertionError("too slow");
     }
 

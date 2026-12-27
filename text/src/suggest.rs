@@ -83,8 +83,17 @@ pub fn starting(stem: &str) -> Vec<(&'static str, usize)> {
     let idx = &dict().index;
     let all = &idx[idx.partition_point(|(x, _)| **x < *k)..];
     let all = &all[..all.partition_point(|(x, _)| x.starts_with(&*k))];
-    let longer = |i: usize| all[i..].partition_point(|(x, _)| x.starts_with(&*all[i].0)) - 1;
-    all.iter().enumerate().map(|(i, (_, w))| (*w, longer(i))).collect()
+    let mut out: Vec<_> = all.iter().map(|(_, w)| (*w, 0)).collect();
+    // The list is sorted, so the beginnings of a word are the last ones before it that still fit.
+    let mut open: Vec<usize> = Vec::new();
+    for (i, (x, _)) in all.iter().enumerate() {
+        while open.last().is_some_and(|&o| !x.starts_with(&*all[o].0)) {
+            open.pop();
+        }
+        open.iter().for_each(|&o| out[o].1 += 1);
+        open.push(i);
+    }
+    out
 }
 
 /// Join a dictionary word and a suffix as Avro does (0x60c1ac).
@@ -193,6 +202,10 @@ mod tests {
         let longer = |word: &str| list.iter().find(|(w, _)| *w == word).map(|(_, n)| *n);
         assert!(longer("ধন্যবাদ") > longer("ধন্যবাদান্তে"), "{list:?}");
         assert_eq!(longer("ধন্য"), None);
+        let all = starting("প্রথ");
+        for (i, (word, longer)) in all.iter().enumerate() {
+            assert_eq!(all[i + 1..].iter().filter(|(w, _)| sound(w).starts_with(&sound(word))).count(), *longer, "{word}");
+        }
         assert!(starting("সিক্ষ").iter().any(|(w, _)| *w == "শিক্ষক"), "letters that sound the same");
         assert_eq!((starting(""), starting("\u{9cd}")), (Vec::new(), Vec::new()));
     }

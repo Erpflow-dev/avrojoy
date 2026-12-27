@@ -94,7 +94,7 @@ An Android keyboard with the same typing rules, for Android 9 and later. It asks
 internet, and remembers nothing from password boxes. There is no file to download yet: it was tested on two simulated phones and used for a
 short time on one real phone. Above the keys it offers words: in English the rest of
 the word, a correction and the next word; in Avro and Bijoy the rest of the word. The text changes only when you tap one, and the
-words you tapped come first the next time.
+words you tapped come first the next time you begin them.
 To build it you need Python 3, a Java of 17 or newer, Google's Android tools (build tools, platform and NDK), and:
 
 ```

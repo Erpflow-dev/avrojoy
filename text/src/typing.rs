@@ -5,7 +5,7 @@
 use crate::avro::{Avro, Options};
 use crate::bijoy::{Action, Engine, Shortcut, builtin_layouts};
 use crate::{layout, suggest};
-use std::collections::HashMap;
+use std::collections::{HashMap, HashSet};
 
 #[derive(Clone, Copy, PartialEq, Eq, Debug)]
 pub enum Mode {
@@ -223,8 +223,9 @@ impl Typing {
         self.picked |= self.choices.insert(format!(" {}", word.to_lowercase()), word.into()).is_none();
     }
 
-    pub fn remembered(&self, word: &str) -> bool {
-        self.choices.contains_key(&format!(" {}", word.to_lowercase()))
+    /// These words, in small letters.
+    pub fn remembered(&self) -> HashSet<&str> {
+        self.choices.keys().filter_map(|key| key.strip_prefix(' ')).collect()
     }
 
     /// The Bijoy sign that waits for its letter, or "".

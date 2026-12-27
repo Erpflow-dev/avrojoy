@@ -166,10 +166,13 @@ public final class Keyboard extends InputMethodService implements Keys.Listener 
         capital(box);
         if (box == null || plain) return;
         CharSequence before = quiet || selected ? null : box.getTextBeforeCursor(40, 0);
-        CharSequence after = before == null ? "" : or(box.getTextAfterCursor(1, 0));
-        boolean inside = after.length() > 0 && Character.isAlphabetic(after.charAt(0));
-        Core.Reply reply = Core.Reply.of(Core.offer(before == null || inside ? null : before.toString()));
-        keys.words(reply.list(), reply.chosen());
+        boolean inside = before != null && or(box.getTextAfterCursor(2, 0)).toString().matches("(?s)['’]?[\\p{L}\\p{M}].*");
+        try {
+            Core.Reply reply = Core.Reply.of(Core.offer(before == null || inside ? null : before.toString()));
+            keys.words(reply.list(), reply.chosen());
+        } catch (RuntimeException e) {
+            keys.words(List.of(), -1); // typing goes on without words
+        }
     }
 
     /** English starts a sentence with a capital where the box asks for it. */
@@ -264,7 +267,9 @@ public final class Keyboard extends InputMethodService implements Keys.Listener 
         if (box == null) return;
         box.beginBatchEdit();
         Core.Reply reply = answer(box, before -> Core.pick(i, before));
-        if (reply != null && reply.over()) {
+        CharSequence after = or(box.getTextAfterCursor(1, 0));
+        // In the middle of a text the space or the sentence sign is there already.
+        if (reply != null && reply.over() && (after.length() == 0 || !" ।.,?!;:)".contains(after))) {
             box.commitText(" ", 1);
             tapped = reply.word();
         }
@@ -298,14 +303,18 @@ public final class Keyboard extends InputMethodService implements Keys.Listener 
             box.finishComposingText();
             word = "";
         }
-        if (reply.delete() > 0) box.deleteSurroundingText(reply.delete(), 0);
-        if (!reply.word().equals(word)) {
-            if (dropped && !word.isEmpty()) {
-                // Without the line, Android would put the new word behind the old one. The rules have just seen
-                // that the old one stands right before the cursor.
-                box.finishComposingText();
-                box.deleteSurroundingText(word.length(), 0);
-            }
+        int delete = reply.delete();
+        boolean changed = !reply.word().equals(word);
+        if (!word.isEmpty() && (delete > 0 || changed && dropped)) {
+            // The old word goes too, without its line. Else Android would put the new word behind a dropped one, and web
+            // pages would count the word among the letters before the cursor, where a text box does not.
+            // The rules have just seen that it stands right before the cursor.
+            box.finishComposingText();
+            delete += word.length();
+            changed = true;
+        }
+        if (delete > 0) box.deleteSurroundingText(delete, 0);
+        if (changed) {
             box.setComposingText(reply.word(), 1);
             word = reply.word();
             dropped = false;
@@ -331,6 +340,7 @@ public final class Keyboard extends InputMethodService implements Keys.Listener 
     @Override
     public void onUpdateSelection(int oldStart, int oldEnd, int start, int end, int from, int to) {
         super.onUpdateSelection(oldStart, oldEnd, start, end, from, to);
+        boolean before = selected;
         selected = start != end;
         if (word.isEmpty()) {
             if (keys != null) look(getCurrentInputConnection());
@@ -341,6 +351,7 @@ public final class Keyboard extends InputMethodService implements Keys.Listener 
             if (box != null) finish(box); // the person tapped somewhere else
         } else {
             dropped = false;
+            if (before) look(getCurrentInputConnection()); // typed over a selection
         }
     }
 }
