@@ -29,7 +29,7 @@ impl eframe::App for Pad {
             ui.add_space(4.0);
         });
         egui::CentralPanel::default().show(ui, |ui| {
-            let half = (ui.available_height() - 2.0 * 38.0) / 2.0;
+            let half = (ui.available_height() - 2.0 * 42.0) / 2.0;
             ui.label("Type Bangla in English letters");
             box_of(ui, "above", half, |ui, size| {
                 let edit = TextEdit::multiline(&mut self.english).hint_text("ami banglay gan gai").font(egui::FontId::proportional(17.0));

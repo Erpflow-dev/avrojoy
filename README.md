@@ -2,7 +2,7 @@
 <h1 align="center">Avrojoy</h1>
 <p align="center">Avro and Bijoy style Bangla typing in one small app.<br>অভ্র ও বিজয়, এক অ্যাপে।</p>
 
-**Status: planning. There is nothing to download yet.**
+**Status: the typing app is being tested. There is nothing to download yet.** Fonts, Word buttons and Setup come next.
 
 ## What it is meant to do
 
@@ -14,7 +14,24 @@
 
 ## Systems
 
-Windows 10 and 11 come first. Windows 7, Linux and macOS are planned.
+Windows 10 and 11 come first. It also builds for Windows 7, but nobody has tried it there yet. Linux and macOS are planned.
+
+## Try it
+
+You need Windows and [Rust](https://rustup.rs) with the Visual Studio build tools.
+
+```
+cargo run --release
+```
+
+Press F12 to switch between English and Bangla. This public copy has the Avro keyboards only: the Bijoy layout files
+belong to their owner and are not in it.
+
+- `cargo test` checks the typing rules.
+- `cargo test -p avrojoy --test live -- --ignored --test-threads=1` types on your real keyboard into a test window.
+  Close other Bangla keyboards first, and do not touch the keyboard or mouse until it ends.
+- Windows 7: `cargo build --release -Zbuild-std=std,panic_abort --target x86_64-win7-windows-msvc` (or `i686-...`) with
+  `RUSTC_BOOTSTRAP=1` set. Then `python tools/win7.py <program>` looks for functions that Windows 7 does not have.
 
 ## Licence: non-commercial use only
 
@@ -22,7 +39,7 @@ Avrojoy is free, and it is not a commercial project. You may use, share and chan
 such as personal use, study, teaching, charity or government work. **Nobody may sell it or use it for commercial
 purposes.** The full terms are in [LICENSE](LICENSE) (PolyForm Noncommercial 1.0.0).
 
-Parts that come from other projects keep their own licences. Files based on Avro Keyboard will be marked as
+Parts that come from other projects keep their own licences. Files based on Avro Keyboard are marked as
 Mozilla Public License 2.0, because their authors chose that.
 
 ## Credits
