@@ -101,12 +101,24 @@ fn alone(setup: &Path, program: u64, pack: &Pack) -> Result<(), String> {
 pub fn fonts_for_everyone(own: &Path, add: Option<&str>) -> i32 {
     let place = fonts::place();
     let Some(names) = add else { return !fonts::remove_added(&place).is_empty() as i32 };
-    // A Setup has the fonts at its end, the installed program beside it.
-    let pack = match crate::pack::attached(own) {
+    own_pack(own).map_err(|e| e.to_string()).and_then(|pack| fonts::add_named(&place, &pack, names)).is_err() as i32
+}
+
+/// A Setup has the fonts at its end, the installed program beside it.
+fn own_pack(own: &Path) -> std::io::Result<Pack> {
+    match crate::pack::attached(own) {
         Some(program) => Pack::open(own, program),
         None => Pack::open(&own.with_file_name("fonts.pack"), 0),
-    };
-    pack.map_err(|e| e.to_string()).and_then(|pack| fonts::add_named(&place, &pack, names)).is_err() as i32
+    }
+}
+
+/// For the buttons in Word: adds fonts by name, with `|` between them. Returns the exit code.
+pub fn install_fonts(own: &Path, names: &str) -> i32 {
+    let done = own_pack(own).is_ok_and(|pack| {
+        let families: Vec<&Family> = pack.families.iter().filter(|f| names.split('|').any(|name| name == f.name)).collect();
+        fonts::add_all(&pack, &families, |_| {}).is_empty()
+    });
+    !done as i32
 }
 
 /// Installs the program. A copy that ran before runs again afterwards, whether it worked or not.

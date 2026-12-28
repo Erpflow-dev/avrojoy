@@ -1,8 +1,11 @@
 //! Messages, and the window of "Check document". Both are Windows' own, so keyboard and screen readers work.
 
 use crate::commands::Row;
+use std::ffi::OsString;
+use std::os::windows::ffi::OsStringExt;
+use std::path::PathBuf;
 use windows::Win32::Foundation::{HWND, LPARAM, RECT, WPARAM};
-use windows::Win32::System::LibraryLoader::{GET_MODULE_HANDLE_EX_FLAG_FROM_ADDRESS, GET_MODULE_HANDLE_EX_FLAG_UNCHANGED_REFCOUNT, GetModuleHandleExW};
+use windows::Win32::System::LibraryLoader::{GET_MODULE_HANDLE_EX_FLAG_FROM_ADDRESS, GET_MODULE_HANDLE_EX_FLAG_UNCHANGED_REFCOUNT, GetModuleFileNameW, GetModuleHandleExW};
 use windows::Win32::UI::Controls::{
     ICC_LISTVIEW_CLASSES, INITCOMMONCONTROLSEX, InitCommonControlsEx, LIST_VIEW_ITEM_STATE_FLAGS, LVCF_TEXT, LVCF_WIDTH, LVCOLUMNW, LVIF_TEXT,
     LVIS_STATEIMAGEMASK, LVITEMW, LVM_GETITEMSTATE, LVM_INSERTCOLUMNW, LVM_INSERTITEMW, LVM_SETEXTENDEDLISTVIEWSTYLE, LVM_SETITEMSTATE,
@@ -56,6 +59,13 @@ pub fn module() -> windows::Win32::Foundation::HMODULE {
     let flags = GET_MODULE_HANDLE_EX_FLAG_FROM_ADDRESS | GET_MODULE_HANDLE_EX_FLAG_UNCHANGED_REFCOUNT;
     let _ = unsafe { GetModuleHandleExW(flags, PCWSTR(module as *const () as *const u16), &mut found) };
     found
+}
+
+/// Where this add-on is. The program and its fonts are in the same folder.
+pub fn own_file() -> Option<PathBuf> {
+    let mut path = [0u16; 1024];
+    let length = unsafe { GetModuleFileNameW(Some(module()), &mut path) } as usize;
+    (length > 0 && length < path.len()).then(|| OsString::from_wide(&path[..length]).into())
 }
 
 const LIST: i32 = 100;

@@ -1,6 +1,6 @@
 //! What has to change in a text, worked out without touching Word.
 
-use avrojoy_text::codes::{self, Group, Kind, kind};
+use avrojoy_text::codes::{self, Group, Kind, adarsha, kind, old_codes};
 use std::ops::Range;
 
 /// A stretch with one and the same formatting.
@@ -100,7 +100,7 @@ impl Job {
     /// Is text in this font what the job is about?
     pub fn starts_from(&self, font: &str) -> bool {
         match self {
-            Job::ToUnicode(_) => kind(font) == Some(Kind::Bijoy),
+            Job::ToUnicode(_) => old_codes(font),
             Job::ToBijoy(_) => kind(font) == Some(Kind::Unicode),
             // Nirmala UI and the like draw English too, so they have no kind of their own.
             Job::Font(to) => kind(font) == Some(kind(to).unwrap_or(Kind::Unicode)),
@@ -180,7 +180,7 @@ impl Story {
         let wanted = |c: &Char| match job {
             Job::ToBijoy(_) => ('\u{980}'..='\u{9ff}').contains(&c.c),
             Job::EnglishFigures => ('০'..='৯').contains(&c.c),
-            Job::BanglaFigures(_) => c.c.is_ascii_digit() && kind(&self.piece(c).font) != Some(Kind::Bijoy),
+            Job::BanglaFigures(_) => c.c.is_ascii_digit() && !old_codes(&self.piece(c).font),
             _ => job.starts_from(&self.piece(c).font) || job.starts_from(&self.piece(c).bangla),
         };
         self.chars.iter().any(|c| place.contains(&c.at) && wanted(c))
@@ -195,13 +195,14 @@ impl Story {
         match job {
             Job::Font(font) | Job::Swap { to: font, .. } => self.plan_font(job, font, &mut plan),
             Job::ToUnicode(font) => {
-                let bijoy = |c: &Char| kind(&self.piece(c).font) == Some(Kind::Bijoy);
+                let old = |c: &Char| old_codes(&self.piece(c).font).then(|| adarsha(&self.piece(c).font));
                 let style = |_: &Piece| (Some(font.clone()), Some(font.clone()), Looks::ToBangla);
-                for part in self.chars.chunk_by(|a, b| a.class == b.class && a.class == Class::Text && bijoy(a) == bijoy(b)) {
-                    if part[0].class == Class::Text && bijoy(&part[0]) {
-                        self.replace(part, codes::to_unicode(&letters(part)), style, &mut plan);
-                    } else if part[0].class == Class::Gap && bijoy(&part[0]) {
-                        plan.edits.push(only_font(part, style(&Piece::default())));
+                for part in self.chars.chunk_by(|a, b| a.class == b.class && a.class == Class::Text && old(a) == old(b)) {
+                    match (old(&part[0]), part[0].class) {
+                        (Some(true), Class::Text) => self.replace(part, codes::adarsha_to_unicode(&letters(part)), style, &mut plan),
+                        (Some(false), Class::Text) => self.replace(part, codes::to_unicode(&letters(part)), style, &mut plan),
+                        (Some(_), Class::Gap) => plan.edits.push(only_font(part, style(&Piece::default()))),
+                        _ => {}
                     }
                 }
             }
@@ -230,12 +231,12 @@ impl Story {
 
     fn plan_figures(&self, from: char, to: char, plan: &mut Plan, style: impl Fn(&Piece) -> Style) {
         let figure = |c: &Char| {
-            let bijoy = kind(&self.piece(c).font) == Some(Kind::Bijoy) && from == '0'; // drawn as Bangla already
+            let bijoy = old_codes(&self.piece(c).font) && from == '0'; // drawn as Bangla already
             c.class == Class::Text && !bijoy && (from as u32..from as u32 + 10).contains(&(c.c as u32))
         };
         let gap = |c: &Char| c.class != Class::Text || c.c.is_whitespace();
         // Addresses, links and names such as A4 keep their numbers.
-        let latin = |c: &Char| c.c.is_ascii_alphabetic() && kind(&self.piece(c).font) != Some(Kind::Bijoy) && from == '0';
+        let latin = |c: &Char| c.c.is_ascii_alphabetic() && !old_codes(&self.piece(c).font) && from == '0';
         for word in self.chars.chunk_by(|a, b| !gap(a) && !gap(b)).filter(|w| !w.iter().any(latin)) {
             for part in word.chunk_by(|a, b| figure(a) && figure(b)).filter(|p| figure(&p[0])) {
                 let other = |c: &Char| char::from_u32(c.c as u32 - from as u32 + to as u32).unwrap_or(c.c).to_string();
@@ -336,6 +337,18 @@ pub(crate) mod tests {
         let s = story(&[("Dear ", "Calibri"), ("Avwg", "SutonnyMJ"), (" 12", "Calibri"), ("evsjv", "RinkiyMJ")]);
         assert_eq!(edits(&s, uni()), [(5, 9, some("আমি"), "Nikosh".into()), (12, 17, some("বাংলা"), "Nikosh".into())]);
         assert_eq!(s.plan(&uni()).edits[0].looks, Looks::ToBangla);
+    }
+
+    #[test]
+    fn each_old_font_is_read_with_its_own_codes() {
+        // The same letters mean something else in each of them.
+        let s = story(&[("Avwg", "SutonnyMJ"), ("B¢j", "AdarshaLipiNormal"), ("\t", "AdarshaLipiExp"), ("Ok", "Calibri")]);
+        let n = || "Nikosh".to_string();
+        assert_eq!(edits(&s, uni()), [(0, 4, some("আমি"), n()), (4, 7, some("আমি"), n()), (7, 8, None, n())]);
+        // Its figures are drawn as Bangla already, and another Bijoy font is not for it.
+        let s = story(&[("12", "AdarshaLipiNormal")]);
+        assert!(edits(&s, Job::BanglaFigures("Nikosh".into())).is_empty() && edits(&s, Job::Font("SutonnyMJ".into())).is_empty());
+        assert!(!s.concerns(&Job::BanglaFigures("Nikosh".into()), &(0..2)) && s.concerns(&uni(), &(0..2)));
     }
 
     #[test]

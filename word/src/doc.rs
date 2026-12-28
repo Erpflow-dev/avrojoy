@@ -1,6 +1,8 @@
 //! Reads and changes the open Word document.
 
 use crate::obj::{Error, Obj, Result};
+use crate::{check, fonts};
+use avrojoy_text::codes::{Kind, kind};
 use crate::story::{Class, Edit, Job, Looks, Piece, Story, same_looks};
 use std::cell::Cell;
 use std::ops::Range;
@@ -209,6 +211,28 @@ pub fn one_step<T>(app: &Obj, doc: &Obj, name: &str, work: impl FnOnce(&Cell<boo
         let now = if back { "The document is as before." } else { "The document may be half changed. Press Ctrl+Z until it looks right." };
         Error(format!("{}\n\n{now}", e.0))
     })
+}
+
+/// Bangla fonts that the text uses and this PC does not have. Much quicker than reading the whole document.
+pub fn missing_fonts(doc: &Obj) -> Result<Vec<String>> {
+    let mut names = check::bangla_fonts(&doc.obj("Content")?.text("WordOpenXML")?);
+    names.retain(|f| !fonts::installed(f));
+    if !names.is_empty() {
+        let stories = stories(doc)?;
+        names.retain(|f| stories.iter().any(|s| uses(s, f).unwrap_or(false)));
+    }
+    Ok(names)
+}
+
+/// Is any text in this font? Spaces do not count. Unicode Bangla has a font of its own, beside the one for English.
+fn uses(range: &Obj, font: &str) -> Result<bool> {
+    let (place, letter) = if kind(font) == Some(Kind::Unicode) { ("NameBi", "[ক-হ]") } else { ("Name", "[! ^13]") };
+    let find = range.obj("Duplicate")?.obj("Find")?;
+    find.call("ClearFormatting", &[])?;
+    find.obj("Font")?.put(place, font)?;
+    // Text, case, whole words, wildcards, sounds like, word forms, forward, stop at the end, look at the formatting.
+    let how = [letter.into(), false.into(), false.into(), true.into(), false.into(), false.into(), true.into(), 0.into(), true.into()];
+    Ok(bool::try_from(&find.call("Execute", &how)?)?)
 }
 
 /// Would the job change anything?

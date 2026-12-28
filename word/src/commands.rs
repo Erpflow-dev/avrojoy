@@ -5,7 +5,7 @@ use crate::doc::{self, Report};
 use crate::obj::{Obj, Result};
 use crate::story::{Job, Story};
 use crate::{fonts, window};
-use avrojoy_text::codes::{Kind, kind, own_codes};
+use avrojoy_text::codes::{Kind, adarsha, kind, old_codes, own_codes};
 use std::cell::{Cell, RefCell};
 
 /// One line of "Check document".
@@ -22,6 +22,8 @@ pub enum Fix {
     /// `doubt`: single words that may as well be English.
     WrongFont { doubt: bool },
     Swap { from: String, to: String },
+    /// A font that came with Avrojoy.
+    Install(String),
     NoBangla,
     Slips,
     AllUnicode,
@@ -107,7 +109,7 @@ fn count(n: usize, one: &str, many: &str) -> String {
 fn result(job: &Job, report: &Report) -> String {
     if report.places == 0 {
         let nothing = match job {
-            Job::ToUnicode(_) => "No Bijoy text found: no text here is in a Bijoy font such as SutonnyMJ.\nIf Bijoy text shows as English letters, press Check document.",
+            Job::ToUnicode(_) => "No Bijoy text found: no text here is in a Bijoy font such as SutonnyMJ, or in AdarshaLipi.\nIf Bijoy text shows as English letters, press Check document.",
             Job::ToBijoy(_) => "No Unicode Bangla text found.\nNothing was changed.",
             Job::BanglaFigures(_) => "No English numbers found.\nNumbers in a Bijoy font already show as Bangla.",
             Job::EnglishFigures => "No Unicode Bangla numbers found.\nNumbers in a Bijoy font only look Bangla. Press Bijoy to Unicode first.",
@@ -162,6 +164,89 @@ pub fn choose_font(app: &Obj, wanted: Kind, font: &str, talk: bool) -> Result<St
     Ok(result(&job, &report))
 }
 
+/// What helps when a font is not on this PC: the font itself, or else text that can be read without it.
+fn remedy(font: &str, packed: &[String], bangla: &str, bijoy: &str, here: impl Fn(&str) -> bool) -> Option<Fix> {
+    if let Some(ours) = packed.iter().find(|p| p.eq_ignore_ascii_case(font)) {
+        return Some(Fix::Install(ours.clone()));
+    }
+    let other = match kind(font) {
+        Some(Kind::Bijoy) => bijoy,
+        Some(Kind::Unicode) => bangla,
+        None => "",
+    };
+    if !other.is_empty() && other != font && here(other) {
+        return Some(Fix::Swap { from: font.into(), to: other.into() });
+    }
+    old_codes(font).then_some(Fix::AllUnicode)
+}
+
+/// A file was opened: names the Bangla fonts that are missing here, and offers to repair that at once.
+pub fn opened(app: &Obj, doc: &Obj, talk: bool) -> Result<String> {
+    // Nobody asked for this look, so a file that Word does not let us read is no reason for a message.
+    let Ok(missing) = doc::missing_fonts(doc) else { return Ok(String::new()) };
+    if missing.is_empty() {
+        return Ok(String::new());
+    }
+    let (packed, bangla, bijoy) = (fonts::packed(), fonts::chosen(Kind::Unicode), fonts::chosen(Kind::Bijoy));
+    let closed = closed(doc, false)?;
+    let (mut fixes, mut helped, mut lost, mut kept) = (Vec::new(), Vec::new(), Vec::new(), false);
+    for font in &missing {
+        match remedy(font, &packed, &bangla, &bijoy, fonts::installed) {
+            None => lost.push(font.as_str()),
+            Some(fix) => {
+                helped.push(font.as_str());
+                if closed.is_some() && !matches!(fix, Fix::Install(_)) {
+                    kept = true;
+                } else if !fixes.contains(&fix) {
+                    fixes.push(fix);
+                }
+            }
+        }
+    }
+    let fixes = only_needed(fixes);
+    let mut text = missing_text(&helped, &fixes, &lost, &bangla);
+    if let Some(why) = closed.filter(|_| kept) {
+        text += &format!("\n\nThe text itself cannot be changed yet. {why}");
+    }
+    text += "\n\nTo stop this check, untick \"Check files when opened\" in the Avrojoy tab.";
+    if !talk || fixes.is_empty() {
+        return Ok(text);
+    }
+    if window::ask(&format!("{text}\n\nRepair it now?")) { fix(app, doc, &fixes) } else { Ok(String::new()) }
+}
+
+/// Text that becomes Unicode needs no Bijoy font any more.
+fn only_needed(mut fixes: Vec<Fix>) -> Vec<Fix> {
+    if fixes.contains(&Fix::AllUnicode) {
+        let bijoy = |f: &Fix| matches!(f, Fix::Install(font) | Fix::Swap { from: font, .. } if kind(font) == Some(Kind::Bijoy));
+        fixes.retain(|f| !bijoy(f));
+    }
+    fixes
+}
+
+/// `helped`: missing fonts that `fixes` takes care of; `lost`: the others.
+fn missing_text(helped: &[&str], fixes: &[Fix], lost: &[&str], bangla: &str) -> String {
+    let all = [helped, lost].concat().join(", ");
+    let mut text = format!("This file uses Bangla fonts that are not on this PC: {all}.\nIts text may look wrong or unreadable here.");
+    if !fixes.is_empty() {
+        text += "\n\nAvrojoy can repair it:";
+    }
+    for fix in fixes {
+        text += &match fix {
+            Fix::Install(font) => format!("\n- Install {font}"),
+            Fix::Swap { from, to } => format!("\n- Show {from} text in {to}"),
+            _ => format!("\n- Change the old Bangla text to Unicode, font {bangla}"),
+        };
+    }
+    if !lost.is_empty() {
+        text += &format!("\n\nAvrojoy does not have {}. Ask the sender for the font, or for a PDF.", lost.join(", "));
+    }
+    if fixes.iter().any(|f| !matches!(f, Fix::Install(_))) {
+        text += "\n\nThe file on the disk stays as it is until you save. Ctrl+Z takes a change back.";
+    }
+    text
+}
+
 fn check(app: &Obj, doc: &Obj, talk: bool) -> Result<String> {
     let mut rows = find(doc)?;
     if !talk {
@@ -191,21 +276,23 @@ fn find(doc: &Obj) -> Result<Vec<Row>> {
     let _busy = doc::Busy::new(&app);
     let stories: Vec<Story> = doc::stories(doc)?.iter().map(doc::read).collect::<Result<_>>()?;
     let (bangla, bijoy) = (fonts::chosen(Kind::Unicode), fonts::chosen(Kind::Bijoy));
+    let packed = fonts::packed();
     let mut rows = Vec::new();
     for (font, places) in check::fonts(&stories) {
         let here = fonts::installed(&font);
-        let other = match kind(&font) {
-            Some(Kind::Bijoy) => &bijoy,
-            Some(Kind::Unicode) => &bangla,
-            None => "",
-        };
-        let swap = !here && !other.is_empty() && *other != font && fonts::installed(other);
+        let fix = if here { None } else { remedy(&font, &packed, &bangla, &bijoy, fonts::installed) };
         rows.push(Row {
             found: format!("Font {font}"),
             place: format!("{}, {}", count(places, "place", "places"), if here { "installed" } else { "not installed" }),
-            repair: if swap { format!("Use {other} instead") } else { String::new() },
-            fix: swap.then(|| Fix::Swap { from: font, to: other.to_string() }),
-            ticked: swap,
+            repair: match &fix {
+                Some(Fix::Install(_)) => "Install it".into(),
+                Some(Fix::Swap { to, .. }) => format!("Use {to} instead"),
+                Some(_) => "Old Bangla codes: change to Unicode".into(),
+                None if adarsha(&font) => "Old Bangla codes: press Bijoy to Unicode".into(),
+                None => String::new(),
+            },
+            ticked: fix.is_some(),
+            fix,
         });
     }
     let mut add = |found: &str, repairs: Vec<Repair>, fix: Fix, ticked: bool| {
@@ -236,6 +323,24 @@ fn fix(app: &Obj, doc: &Obj, fixes: &[Fix]) -> Result<String> {
     if fixes.is_empty() {
         return Ok("Nothing was ticked, so nothing was changed.".into());
     }
+    let (install, mut fixes): (Vec<&Fix>, Vec<&Fix>) = fixes.iter().partition(|f| matches!(f, Fix::Install(_)));
+    let install: Vec<&str> = install.into_iter().filter_map(|f| if let Fix::Install(font) = f { Some(font.as_str()) } else { None }).collect();
+    let mut text = String::new();
+    if !install.is_empty() {
+        let left = fonts::install(&install);
+        let there: Vec<&str> = install.into_iter().filter(|f| !left.contains(f)).collect();
+        if !there.is_empty() {
+            text += &format!("Now on this PC: {}.\n", there.join(", "));
+        }
+        if !left.is_empty() {
+            text += &format!("Could not be installed: {}. Try it in Avrojoy: Settings, Fonts.\n", left.join(", "));
+        }
+    }
+    if fixes.is_empty() {
+        return Ok(text.trim_end().into());
+    }
+    let mut seen = Vec::new();
+    fixes.retain(|f| !seen.contains(f) && { seen.push(*f); true }); // two missing fonts can need the same repair
     let (bangla, bijoy) = (fonts::chosen(Kind::Unicode), fonts::chosen(Kind::Bijoy));
     let repair = |look: &dyn Fn(&Story) -> Vec<Repair>, changed: &Cell<bool>| -> Result<usize> {
         let mut places = 0;
@@ -260,19 +365,20 @@ fn fix(app: &Obj, doc: &Obj, fixes: &[Fix]) -> Result<String> {
     let places = untracked(doc, || {
         doc::one_step(app, doc, "Check document", |changed| {
             let mut places = 0;
-            for fix in fixes {
+            for fix in &fixes {
                 places += match fix {
                     Fix::WrongFont { doubt } => repair(&|s| check::wrong_font(s, &bijoy, *doubt), changed)?,
                     Fix::Swap { from, to } => convert(Job::Swap { from: from.clone(), to: to.clone() }, changed)?,
                     Fix::NoBangla => repair(&|s| check::no_bangla(s, &bangla, fonts::draws_bangla), changed)?,
                     Fix::Slips => repair(&check::slips, changed)?,
                     Fix::AllUnicode => convert(Job::ToUnicode(bangla.clone()), changed)?,
+                    Fix::Install(_) => 0, // done above
                 };
             }
             Ok(places)
         })
     })?;
-    Ok(format!("{} repaired. Ctrl+Z takes it back.", count(places, "place", "places")) + &leftovers(&reports.borrow()))
+    Ok(text + &format!("{} repaired. Ctrl+Z takes it back.", count(places, "place", "places")) + &leftovers(&reports.borrow()))
 }
 
 /// Puts the Bangla fonts inside the file, so that it looks right on a PC without them.
@@ -286,7 +392,7 @@ fn send_ready(app: &Obj, doc: &Obj, talk: bool) -> Result<String> {
     if stay.is_empty() {
         return embed(doc, &used);
     }
-    let why = format!("{} may not be put inside a file, or is not on this PC.", stay.join(", "));
+    let why = format!("{} cannot be sent inside a file, or is not on this PC.", stay.join(", "));
     // The font of the ribbon, or else the first one whose maker allows it.
     let font = std::iter::once(fonts::chosen(Kind::Unicode)).chain(fonts::choices(Kind::Unicode)).find(|f| fonts::may_travel(f));
     let offer = match &font {
@@ -325,4 +431,48 @@ fn embed(doc: &Obj, used: &[String]) -> Result<String> {
     doc.put("EmbedTrueTypeFonts", true)?;
     doc.put("SaveSubsetFonts", false)?;
     Ok(format!("Save the file now (Ctrl+S).\n{} will then be inside it, so it looks right on a PC without the font.", used.join(", ")))
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn help(font: &str) -> Option<Fix> {
+        let packed = ["SutonnyMJ".to_string(), "Nikosh".to_string()];
+        remedy(font, &packed, "Kalpurush", "RinkiyMJ", |f| ["Kalpurush", "RinkiyMJ"].contains(&f))
+    }
+
+    #[test]
+    fn a_missing_font_is_added_when_avrojoy_has_it() {
+        assert_eq!(help("SutonnyMJ"), Some(Fix::Install("SutonnyMJ".into())));
+        assert_eq!(help("nikosh"), Some(Fix::Install("Nikosh".into())), "Word does not care about capitals");
+    }
+
+    #[test]
+    fn without_the_font_the_text_gets_another_one_or_unicode() {
+        assert_eq!(help("PadmaMJ"), Some(Fix::Swap { from: "PadmaMJ".into(), to: "RinkiyMJ".into() }));
+        assert_eq!(help("SolaimanLipi"), Some(Fix::Swap { from: "SolaimanLipi".into(), to: "Kalpurush".into() }));
+        assert_eq!(help("AdarshaLipiNormal"), Some(Fix::AllUnicode));
+        assert_eq!(remedy("PadmaMJ", &[], "Kalpurush", "SutonnyMJ", |f| f == "Kalpurush"), Some(Fix::AllUnicode), "no Bijoy font here at all");
+        assert_eq!(help("ArialMJ"), None, "its codes are not known");
+        assert_eq!(help("Gill Sans"), None);
+    }
+
+    #[test]
+    fn a_bijoy_font_is_not_needed_when_all_old_text_becomes_unicode() {
+        let (add, swap) = (|f: &str| Fix::Install(f.into()), Fix::Swap { from: "PadmaMJ".into(), to: "RinkiyMJ".into() });
+        assert_eq!(only_needed(vec![add("SutonnyMJ"), add("Nikosh"), swap.clone(), Fix::AllUnicode]), [add("Nikosh"), Fix::AllUnicode]);
+        assert_eq!(only_needed(vec![add("SutonnyMJ"), swap.clone()]), [add("SutonnyMJ"), swap]);
+    }
+
+    #[test]
+    fn says_what_is_missing_and_what_it_will_do() {
+        let fixes = [Fix::Install("SutonnyMJ".into()), Fix::AllUnicode];
+        let text = missing_text(&["SutonnyMJ", "AdarshaLipiNormal"], &fixes, &["ArialMJ"], "Kalpurush");
+        for part in ["not on this PC", "SutonnyMJ, AdarshaLipiNormal, ArialMJ", "Install SutonnyMJ", "Unicode, font Kalpurush", "Ask the sender", "Ctrl+Z"] {
+            assert!(text.contains(part), "{part}: {text}");
+        }
+        let text = missing_text(&["SutonnyMJ"], &fixes[..1], &[], "Kalpurush");
+        assert!(!text.contains("Ask the sender") && !text.contains("Ctrl+Z"), "adding a font does not change the file: {text}");
+    }
 }

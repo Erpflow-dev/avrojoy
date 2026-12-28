@@ -1,7 +1,7 @@
 //! Finds Bangla writing that will not look right, and how to repair it. Works without Word.
 
 use crate::story::{Char, Class, Edit, Looks, Story, only_font};
-use avrojoy_text::codes::{self, Kind, kind, own_codes};
+use avrojoy_text::codes::{self, Kind, kind, old_codes, own_codes};
 use avrojoy_text::suggest::known;
 
 /// One place to repair, with what stands there and what will.
@@ -122,10 +122,18 @@ pub fn fonts(stories: &[Story]) -> Vec<(String, usize)> {
     out
 }
 
-/// Does the text hold Bijoy and Unicode Bangla?
+/// The Bangla fonts in the list that Word keeps for a file, without those that Word takes from inside the file.
+/// A font in the list need not be used anywhere.
+pub fn bangla_fonts(xml: &str) -> Vec<String> {
+    let entries = xml.split("<w:font w:name=\"").skip(1).filter_map(|rest| rest.split("</w:font>").next());
+    let names = entries.filter(|e| !e.contains("<w:embed")).filter_map(|e| e.split('"').next());
+    names.filter(|f| kind(f).is_some() || own_codes(f)).map(String::from).collect()
+}
+
+/// Does the text hold Bijoy (or another old font) and Unicode Bangla?
 pub fn mixed(stories: &[Story]) -> bool {
     let any = |test: &dyn Fn(&Story, &Char) -> bool| stories.iter().any(|s| s.chars.iter().any(|c| c.class == Class::Text && test(s, c)));
-    any(&|_, c| bangla(c.c)) && any(&|s, c| c.c.is_alphabetic() && !bangla(c.c) && kind(&s.pieces[c.piece].font) == Some(Kind::Bijoy))
+    any(&|_, c| bangla(c.c)) && any(&|s, c| c.c.is_alphabetic() && !bangla(c.c) && old_codes(&s.pieces[c.piece].font))
 }
 
 #[cfg(test)]
@@ -148,6 +156,15 @@ mod tests {
         }
     }
     use crate::story::tests::story;
+
+    #[test]
+    fn reads_the_bangla_fonts_from_the_list_of_a_file() {
+        let xml = r#"<w:fonts><w:font w:name="Arial"><w:sig/></w:font><w:font w:name="SutonnyMJ"/><w:font w:name="AdarshaLipiNormal"/><w:font w:name="Nikosh"/><w:font w:name="ArialMJ"/></w:fonts>"#;
+        assert_eq!(bangla_fonts(xml), ["SutonnyMJ", "AdarshaLipiNormal", "Nikosh", "ArialMJ"]);
+        assert!(bangla_fonts("").is_empty());
+        let inside = r#"<w:font w:name="Mukti"><w:sig/><w:embedRegular r:id="rId1"/></w:font><w:font w:name="Nikosh"><w:sig/></w:font>"#;
+        assert_eq!(bangla_fonts(inside), ["Nikosh"], "Word uses the Mukti that is inside the file");
+    }
 
     fn wrong(text: &str) -> Vec<(i32, i32, String)> {
         wrong_font(&story(&[(text, "Calibri")]), "SutonnyMJ", false).into_iter().map(|r| (r.edit.start, r.edit.end, r.after)).collect()
@@ -248,5 +265,6 @@ mod tests {
         let all = [a, story(&[("আমি", "Nikosh")])];
         assert_eq!(fonts(&all), [("SutonnyMJ".to_string(), 2), ("Calibri".to_string(), 1), ("Nikosh".to_string(), 1)]);
         assert!(mixed(&all));
+        assert!(mixed(&[story(&[("B¢j", "AdarshaLipiNormal"), ("আমি", "Nikosh")])]));
     }
 }

@@ -36,7 +36,25 @@ English letters in a Bangla font count as a difference.
 | Send-ready with a font that may not be put inside | offers Unicode in a font that may, or a PDF | the change to Unicode: pass; the PDF: **not tried** |
 | The questions for Track Changes and for characters that cannot be converted | asked, and the answer counts | pass |
 
+Checked on 28 December 2026, on the same PC, with the add-on loaded by a Word of its own:
+
+| Check | Wanted | Result |
+|---|---|---|
+| Old AdarshaLipi text to Unicode, a real 19-page document | readable, same look | pass, 3,820 words, 7,172 pieces; the pages break in other places |
+| Word started by opening a file with missing fonts | one question | pass, about 3 s after the start; 4 s with the 19 pages |
+| "Yes": a font to install, old Bijoy and AdarshaLipi text | the font is there, the text is readable, the file on the disk is as before | pass |
+| "No" | nothing changed | pass |
+| A file whose fonts are all here, or that has a font inside which Word uses | no question | pass |
+| A protected file | says why the text cannot be changed | pass |
+| A file from the internet | no question in Protected View, one after Enable Editing | pass |
+| The tick "Check files when opened" taken away | no question | pass |
+| Another program opens a file, without a window or with messages switched off | no question | pass |
+| Fonts inside a file, on a PC without them | Word draws with them | Mukti, SolaimanLipi, AponaLohit, Jamrul, Bangla, BenSen: yes. **Nikosh and NikoshBAN: no**, so Send-ready no longer offers the Nikosh fonts. SutonnyMJ and Kalpurush: not tried |
+
 ## Known limits
+
+- The look at an opened file goes by the names of the fonts. Bijoy text in a font such as Calibri is found by
+  Check document only.
 
 - Another font has other widths. The 5-page document became 7 pages in Kalpurush, 8 in Siyam Rupali and 6 in
   Nirmala UI. In SutonnyOMJ, the Unicode twin of SutonnyMJ, it stayed at 5.

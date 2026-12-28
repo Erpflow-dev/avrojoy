@@ -26,6 +26,7 @@ fn main() {
         Some("--pad") => return ui::pad::open(),
         Some("--uninstall") => std::process::exit(ui::setup::uninstall(quiet)),
         Some("--add-fonts") => std::process::exit(ui::setup::fonts_for_everyone(&own, Some(words.get(1).map_or("", String::as_str)))),
+        Some("--install-fonts") => std::process::exit(ui::setup::install_fonts(&own, words.get(1).map_or("", String::as_str))),
         Some("--remove-fonts") => std::process::exit(ui::setup::fonts_for_everyone(&own, None)),
         _ => {}
     }

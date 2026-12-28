@@ -26,7 +26,7 @@ def font(look, c):
     """The font of a letter; all Bangla fonts count as one. English letters in a Unicode font are not Bangla."""
     bangla = "\u0980" <= c <= "\u09ff"
     f = look.get("cs font" if bangla else "ascii font", "theme")
-    if bangla or re.search(r"(?<!O)MJ$", f):
+    if bangla or re.search(r"(?<!O)MJ$|^AdarshaLipi", f):
         return "Bangla"
     if re.search(r"OMJ$|^(Kalpurush|Nikosh.*|SolaimanLipi|Siyam Rupali|Nirmala UI|Vrinda)$", f):
         return "English in a Bangla font" if c.isascii() and c.isalpha() else "Bangla"

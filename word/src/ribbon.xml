@@ -4,13 +4,15 @@
       <tab id="avrojoy" label="Avrojoy">
         <group id="convert" label="Convert">
           <button id="ToUnicode" label="Bijoy to Unicode" size="large" imageMso="ConvertTextToTable" onAction="Press"
-            screentip="Bijoy to Unicode" supertip="Changes Bijoy text into Unicode, in the selection or the whole document. English and all formatting stay."/>
+            screentip="Bijoy to Unicode" supertip="Changes Bijoy and AdarshaLipi text into Unicode, in the selection or the whole document. English and all formatting stay."/>
           <button id="ToBijoy" label="Unicode to Bijoy" size="large" imageMso="ConvertTableToText" onAction="Press"
             screentip="Unicode to Bijoy" supertip="Changes Unicode Bangla into Bijoy, in the selection or the whole document. English and all formatting stay."/>
         </group>
         <group id="checking" label="Check">
           <button id="Check" label="Check document" size="large" imageMso="SpellingAndGrammar" onAction="Press"
             screentip="Check document" supertip="Lists the fonts of this document and Bangla writing that looks broken. Nothing changes until you say so."/>
+          <checkBox id="Opening" label="Check files when opened" getPressed="Opening" onAction="SetOpening"
+            screentip="Check files when opened" supertip="Looks at every file you open. When a Bangla font is missing on this PC, Avrojoy offers to install it or to repair the text."/>
         </group>
         <group id="fonts" label="Fonts">
           <dropDown id="BanglaFont" label="Bangla font" sizeString="WWWWWWWWWWWW" onAction="Choose" getItemCount="Count" getItemLabel="Label" getSelectedItemIndex="Chosen"

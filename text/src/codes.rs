@@ -32,6 +32,16 @@ static SIGNS: Table = LazyLock::new(|| table("s ং t ঃ u ঁ v া w ি x �
 const DEEP: &str = "K°±è¬ÿ¶³µO¼«PQTSÀÁÂÃUÆVWÇXÈÉÐÊZË×¢ÛÚÍ’ÜßÞdäfçéîðñ‹Œóôõòùë÷»þ";
 /// Letters ending in র, with their own signs for ু and ূ.
 const RA: &str = "iªÖÎå£";
+/// AdarshaLipi and its sister fonts have a coding of their own. A text that ends in a hasanta waits for the next
+/// letter, one that begins with it is drawn under the letter before.
+static ADARSHA: Table = LazyLock::new(|| table("L ক M খ N গ O ঘ P ঙ Q চ R ছ S জ T ঝ U ঞ V ট W ঠ X ড Y ঢ Z ণ a ত b থ c দ d ধ e ন f প g ফ h ব i ভ j ম k য l র m ল n শ o ষ p স q হ \
+    r ক্ষ s \u{9dc} t \u{9dd} u \u{9df} v ৎ A অ B আ C ই D ঈ E উ F ঊ G ঋ H এ I ঐ J ও K ঔ \
+    ‚ ক্ক ƒ ক্ট „ ক্স … গু † গ্ন ‡ গ্ধ ˆ ঙ্ক ‰ ঙ্গ Š চ্ঞ ‹ জ্জ Œ জ্ঝ ‘ জ্ঞ ’ ঞ্চ “ ঞ্ছ ” ঞ্জ • ঞ্ঝ – ট্ট — ড্ড ˜ ণ্ঠ ™ ণ্ড š ত্ত › ত্থ œ ত্র Ÿ দ্দ Ü দ্ধ Þ দ্ধ্ব à দ্ব á দ্ভ â দ্র \
+    ã ন্ঠ ä ন্ড å ন্ধ æ ন্ন ç প্ত è প্প é ফ্র ê ব্জ ë ব্দ ì ব্ধ î ব্ব ï ভ্র ð ম্ব ñ ম্ভ ò ম্ভ্র ó ল্ক ô ল্ড õ ল্ল ö শু ÷ শ্ত ø ষ্ট ù ষ্ঠ ú স্ক û স্ক্র ü স্ব ý হু þ হ্ম \
+    ³ গ্ ´ জ্ µ চ্ ¶ ঙ্ · ঞ্ ¸ ণ্ ¾ ন্ ¿ ন্ Ã প্ Ç ম্ Ò ল্ Õ শ্ Ö ষ্ × ষ্ Ø স্ Ù স্ \
+    ¹ ্ত º ্তু » ্ত্র ¼ ্দ ½ ্ধ À ্ন Á ্ন Ä ্ব Å ্ব Æ ্ব È ্ম É ্য Ê ্র Ë ্র Ì ্র Ð ্র Ó ্ল Ô ্ল Û ্থ Ú ্"));
+/// Its vowel signs and what means the same alone.
+static ADARSHA_SIGNS: Table = LazyLock::new(|| table("¡ া ¢ ি £ ী ¤ ু ¥ ু § ূ ¨ ূ ª ৃ « ৃ ® ে \u{ad} ে ¯ ৈ ° ৈ ± ৗ w ং x ঃ y ঁ z । Ñ র্ | . \" ‘ ' ’ $ ৳ ^ × ` ÷ _ —"));
 /// Same picture, other number; some programs write these.
 static TWINS: Table = LazyLock::new(|| table("ˉ ¯ μ µ ∙ ·"));
 
@@ -86,7 +96,93 @@ pub fn kind(font: &str) -> Option<Kind> {
 
 /// Bangla fonts that draw some letters on other places than SutonnyMJ.
 pub fn own_codes(font: &str) -> bool {
-    matches!(font.to_lowercase().as_str(), "arialmj" | "bijoychangmamj" | "kalpurush ansi" | "siyam rupali ansi")
+    adarsha(font) || matches!(font.to_lowercase().as_str(), "arialmj" | "bijoychangmamj" | "kalpurush ansi" | "siyam rupali ansi")
+}
+
+/// Fonts of the AdarshaLipi family.
+pub fn adarsha(font: &str) -> bool {
+    font.to_lowercase().starts_with("adarshalipi")
+}
+
+/// Can text in this font be turned into Unicode?
+pub fn old_codes(font: &str) -> bool {
+    adarsha(font) || kind(font) == Some(Kind::Bijoy)
+}
+
+pub fn adarsha_to_unicode(source: &[char]) -> Vec<Group> {
+    let source: Vec<char> = source.iter().map(|c| meaning(&TWINS, *c).and_then(|t| t.chars().next()).unwrap_or(*c)).collect();
+    let get = |i: usize| source.get(i).copied();
+    let joined = |c: Option<char>| c.and_then(|c| meaning(&ADARSHA, c)).is_some_and(|t| t.starts_with('্'));
+    let mut out: Vec<Group> = Vec::new();
+    let mut i = 0;
+    while let Some(first) = get(i) {
+        let at = i;
+        // ি ে ৈ stand before their letter.
+        let mut vowels = meaning(&ADARSHA_SIGNS, first).filter(|t| matches!(*t, "ি" | "ে" | "ৈ")).unwrap_or("").to_string();
+        i += !vowels.is_empty() as usize;
+        while vowels == "ে" && matches!(get(i), Some('®' | '\u{ad}')) {
+            i += 1; // typed twice
+        }
+        if vowels == "ে" && get(i) == Some('~') {
+            vowels = "ৈ".into();
+            i += 1;
+        }
+        let mut stem = String::new();
+        while let Some(c) = get(i) {
+            match (stem.as_str(), c) {
+                // A stroke that finishes the letter before it.
+                ("ঢ", '~') => stem = "ট".into(),
+                ("এ", '~') => stem = "ঐ".into(),
+                ("ও", '~') => stem = "ঔ".into(),
+                ("অ", '¡') => stem = "আ".into(),
+                ("ত্ত", '²') => stem = "ক্ত".into(),
+                ("ত্ত", '¦') => stem = "ক্তু".into(),
+                // Drawn alike, but no word has হ্ন before one of these.
+                ("হ", '²') => stem = if vowels.is_empty() && get(i + 1).is_some_and(|n| "aco".contains(n)) { "হৃ" } else { "হ্ন" }.into(),
+                // A dot that hides behind the sign.
+                (_, '|') if !stem.is_empty() && joined(get(i + 1)) => {}
+                _ => {
+                    let Some(t) = meaning(&ADARSHA, c) else { break };
+                    stem += match stem.ends_with('্') {
+                        true if t == "হ" && stem.ends_with("স্") => "থ", // drawn with হ
+                        true => t.trim_start_matches('্'),
+                        false if stem.is_empty() || t.starts_with('্') => t,
+                        false => break,
+                    };
+                }
+            }
+            i += 1;
+        }
+        if stem.is_empty() {
+            let text = match first {
+                '0'..='9' => shift(first, '0', '০'),
+                _ => meaning(&ADARSHA_SIGNS, first).map_or(first.to_string(), String::from),
+            };
+            i = at + 1;
+            out.push(Group { at, text, known: !"~²¦©¬ÂÍÎÏÝßíÿ€Žž".contains(first) });
+            continue;
+        }
+        let (mut reph, mut dot) = (false, false);
+        while let Some(c) = get(i) {
+            match c {
+                '¡' if vowels == "ে" => vowels = "ো".into(),
+                '±' if vowels == "ে" => vowels = "ৌ".into(),
+                '¡' | '£' | '¤' | '¥' | '§' | '¨' | 'ª' | '«' | '±' => vowels += meaning(&ADARSHA_SIGNS, c).unwrap_or(""),
+                '²' | '¦' if vowels.is_empty() && stem.ends_with('র') => vowels.push('ু'),
+                '¦' if vowels.is_empty() && stem == "হ" => vowels.push('ু'),
+                '©' if vowels.is_empty() && stem.ends_with('র') => vowels.push('ূ'),
+                'Ñ' if !reph => reph = true,
+                'y' if !dot => dot = true,
+                // Typed after a sign that stands below the letter.
+                _ if joined(Some(c)) && (reph || vowels.ends_with(['ু', 'ূ', 'ৃ'])) => stem += meaning(&ADARSHA, c).unwrap_or(""),
+                _ => break,
+            }
+            i += 1;
+        }
+        let text = format!("{}{stem}{vowels}{}", if reph { "র্" } else { "" }, if dot { "ঁ" } else { "" });
+        out.push(Group { at, text, known: true });
+    }
+    out
 }
 
 pub fn to_unicode(source: &[char]) -> Vec<Group> {
@@ -458,11 +554,13 @@ mod tests {
 
     #[test]
     fn fonts_with_other_codes_are_no_bijoy_fonts() {
-        for font in ["Kalpurush ANSI", "Siyam Rupali ANSI", "ArialMJ"] {
+        for font in ["Kalpurush ANSI", "Siyam Rupali ANSI", "ArialMJ", "AdarshaLipiNormal", "AdarshaLipiExp"] {
             assert_eq!(kind(font), None);
             assert!(own_codes(font));
         }
         assert!(!own_codes("SutonnyMJ") && !own_codes("Calibri"));
+        // The Unicode font has nearly the same name.
+        assert!(adarsha("adarshalipinormal") && !adarsha("AdorshoLipi") && !adarsha("SutonnyMJ"));
     }
 
     #[test]
@@ -572,5 +670,53 @@ mod tests {
         }
         wrong.sort();
         assert!(wrong.is_empty(), "{}\n{}", wrong.len(), wrong.join("\n"));
+    }
+
+    fn old(s: &str) -> String {
+        join(adarsha_to_unicode(&chars(s)))
+    }
+
+    #[test]
+    fn reads_adarsha_lipi() {
+        for (codes, unicode) in [
+            ("B¢j h¡wm¡u N¡e N¡C", "আমি বাংলায় গান গাই"),
+            ("\u{ad}k\u{ad}L¡\u{ad}e¡ ®p®L®äl", "যেকোনো সেকেন্ডের"),
+            ("®p±lSNa ®~hn¡M ¯Q\u{ad}œl °nnh", "সৌরজগত বৈশাখ চৈত্রের শৈশব"),
+            ("A¡Ll H~ ®L¡Y~", "আকর ঐ কোট"),
+            // Reph is typed behind its letter, before or after the vowel sign.
+            ("Lj£Ñ LaÑ¡ p§kÑ d¢jÑL", "কর্মী কর্তা সূর্য ধর্মিক"),
+            ("fËbj VÊ¡L hÉh¢ÙÛa ¢hnÄ S¾j aeÈu", "প্রথম ট্রাক ব্যবস্থিত বিশ্ব জন্ম তন্ময়"),
+            ("A¿¹l k¿» hÙ¹¤ ØV¡l g¥mØLfc e¿º", "অন্তর যন্ত্র বস্তু স্টার ফুলস্কপদ নন্তু"),
+            // স্ and হ together are drawn for স্থ.
+            ("Øq¡e", "স্থান"),
+            ("öl² l¦Q l©f …l² qªcu", "শুরু রুচ রূপ গুরু হৃদয়"),
+            ("lš² lš¦ h¢q² Aq²a q²cu", "রক্ত রক্তু বহ্নি অহৃত হৃদয়"),
+            ("Qy¡c c¤xM 25z $5", "চাঁদ দুঃখ ২৫। ৳৫"),
+            ("p¡m||| i|Êj", "সাল... ভ্রম"),
+            // The order of typing does not show in the drawing.
+            ("¢hc¤Éa p§kÑÉ ®\u{ad}cn", "বিদ্যুত সূর্য্য দেশ"),
+        ] {
+            assert_eq!(plain(&old(codes)), plain(unicode), "{codes}");
+        }
+    }
+
+    #[test]
+    fn every_code_of_adarsha_lipi_has_a_meaning() {
+        // All that the font draws, except empty boxes, crosses and the black square.
+        let high = "‚ƒ„…†‡ˆ‰Š‹Œ‘’“”•–—˜™š›œŸ¡¢£¤¥§¨ª«\u{ad}®¯°±³´µ¶·¸¹º»¼½¾¿ÀÁÃÄÅÆÇÈÉÊËÌÐÑÒÓÔÕÖ×ØÙÚÛÜÞàáâãäåæçèéêëìîïðñòóôõö÷øùúûüýþ";
+        for c in (0x21..0x7f).map(|n| n as u8 as char).filter(|c| *c != '~').chain(high.chars()) {
+            let groups = adarsha_to_unicode(&chars(&format!("L{c}L")));
+            assert!(groups.iter().all(|g| g.known), "{c}");
+            let text: String = groups.into_iter().map(|g| g.text).collect();
+            assert!(!text.chars().any(|c| c.is_ascii_alphanumeric() || (0xa1..0x964).contains(&(c as u32)) && !"×÷".contains(c)), "{c} {text}");
+        }
+        let unknown = |s: &str| adarsha_to_unicode(&chars(s)).into_iter().filter(|g| !g.known).map(|g| (g.at, g.text)).collect::<Vec<_>>();
+        assert_eq!(unknown("L² ~ß"), [(1, "²".to_string()), (3, "~".into()), (4, "ß".into())]);
+    }
+
+    #[test]
+    fn knows_where_each_adarsha_letter_came_from() {
+        let at: Vec<_> = adarsha_to_unicode(&chars("h¡\u{ad}cn 7")).into_iter().map(|g| (g.at, g.text)).collect();
+        assert_eq!(at, [(0, "বা"), (2, "দে"), (4, "শ"), (5, " "), (6, "৭")].map(|(n, t)| (n, t.to_string())));
     }
 }
