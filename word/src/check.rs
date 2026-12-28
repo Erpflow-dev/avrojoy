@@ -85,6 +85,7 @@ pub fn slips(story: &Story) -> Vec<Repair> {
                 (a @ ('\u{9be}'..='\u{9cd}' | '\u{9d7}'), b) if a == b => (2, a.into()),
                 ('|', next) if i > 0 && bangla(at(i - 1)) && next.is_whitespace() => (1, "।".into()),
                 (':', next) if i > 0 && bangla(at(i - 1)) && bangla(next) && known(&around(part, i, 1, "\u{983}")) => (1, "\u{983}".into()),
+                ('\u{983}', _) if i == 0 || !bangla(at(i - 1)) || ('০'..='৯').contains(&at(i - 1)) => (1, ":".into()),
                 _ => (0, String::new()),
             };
             if length > 0 {
@@ -233,11 +234,13 @@ mod tests {
         assert_eq!(fixed("বাড\u{9bc}ি আয\u{9bc}"), "বা\u{9dc}ি আ\u{9df}");
         assert_eq!(fixed("আমি যাই| তুমি যাও|"), "আমি যাই। তুমি যাও।");
         assert_eq!(fixed("দু:খ"), "দুঃখ");
+        // ঃ as a colon. Alone, it is drawn with a dotted circle.
+        assert_eq!(fixed("নাম ঃ ঢাকা\tঃ ১০ঃ৩০"), "নাম : ঢাকা\t: ১০:৩০");
     }
 
     #[test]
     fn leaves_everything_else() {
-        for text in ["ড. রহিম", "নাম:রহিম", "সময়: ১০:৩০".replace("য়", "\u{9df}").as_str(), "ক|খ", "a|b", "কা্া", "দুঃখ", "নাম | ঠিকানা"] {
+        for text in ["ড. রহিম", "নাম:রহিম", "সময়: ১০:৩০".replace("য়", "\u{9df}").as_str(), "ক|খ", "a|b", "কা্া", "দুঃখ", "নামঃ ঢাকা", "চাঁঃ", "নাম | ঠিকানা"] {
             assert_eq!(fixed(text), text);
         }
     }

@@ -50,6 +50,7 @@ Checked on 28 December 2026, on the same PC, with the add-on loaded by a Word of
 | The tick "Check files when opened" taken away | no question | pass |
 | Another program opens a file, without a window or with messages switched off | no question | pass |
 | Fonts inside a file, on a PC without them | Word draws with them | Mukti, SolaimanLipi, AponaLohit, Jamrul, Bangla, BenSen: yes. **Nikosh and NikoshBAN: no**, so Send-ready no longer offers the Nikosh fonts. SutonnyMJ and Kalpurush: not tried |
+| ঃ typed as a colon, after a space or a number (`নাম ঃ`) | becomes `:`; ঃ behind a letter stays | pass after a fix, on the 19-page document: 17 changed, 52 kept. Before, AdarshaLipi text kept it, and Unicode fonts draw a dotted circle there. Check document repairs files that were converted earlier |
 
 ## Known limits
 

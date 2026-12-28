@@ -109,6 +109,11 @@ pub fn old_codes(font: &str) -> bool {
     adarsha(font) || kind(font) == Some(Kind::Bijoy)
 }
 
+/// ঃ only stands behind a letter or its signs. Anywhere else the author used it as a colon.
+fn behind_letter(before: &[Group]) -> bool {
+    before.last().and_then(|g| g.text.chars().last()).is_some_and(|c| letter(c) || matches!(c, 'ঁ' | 'ং' | '\u{9be}'..='\u{9cd}'))
+}
+
 pub fn adarsha_to_unicode(source: &[char]) -> Vec<Group> {
     let source: Vec<char> = source.iter().map(|c| meaning(&TWINS, *c).and_then(|t| t.chars().next()).unwrap_or(*c)).collect();
     let get = |i: usize| source.get(i).copied();
@@ -156,6 +161,7 @@ pub fn adarsha_to_unicode(source: &[char]) -> Vec<Group> {
         if stem.is_empty() {
             let text = match first {
                 '0'..='9' => shift(first, '0', '০'),
+                'x' if !behind_letter(&out) => ":".into(),
                 _ => meaning(&ADARSHA_SIGNS, first).map_or(first.to_string(), String::from),
             };
             i = at + 1;
@@ -192,8 +198,7 @@ pub fn to_unicode(source: &[char]) -> Vec<Group> {
     let mut i = 0;
     while let Some(first) = get(i) {
         let at = i;
-        let last = out.last().and_then(|g| g.text.chars().last());
-        let behind_letter = last.is_some_and(|c| letter(c) || matches!(c, 'ঁ' | 'ং' | '\u{9be}'..='\u{9cd}'));
+        let behind_letter = behind_letter(&out);
         // No word begins with ণ্ড. Older SutonnyMJ files have the hyphen here.
         if first == 'Ð' && !behind_letter {
             out.push(Group { at, text: "-".into(), known: true });
@@ -244,7 +249,6 @@ pub fn to_unicode(source: &[char]) -> Vec<Group> {
             let unknown = matches!(first, 'Ž' | 'ž' | '\u{f000}'..='\u{f0ff}');
             let text = match first {
                 '0'..='9' => shift(first, '0', '০'),
-                // Often typed as a colon. ঃ itself only stands behind a letter.
                 't' if !behind_letter => ":".into(),
                 '‘' | '’' => first.to_string(),
                 _ => match (meaning(&SIGNS, first), meaning(&JOINED, first)) {
@@ -693,6 +697,9 @@ mod tests {
             ("lš² lš¦ h¢q² Aq²a q²cu", "রক্ত রক্তু বহ্নি অহৃত হৃদয়"),
             ("Qy¡c c¤xM 25z $5", "চাঁদ দুঃখ ২৫। ৳৫"),
             ("p¡m||| i|Êj", "সাল... ভ্রম"),
+            // ঃ as a colon, as in Bijoy text.
+            ("e¡j x Y¡L¡ c¤xM e¡jx 10x30", "নাম : ঢাকা দুঃখ নামঃ ১০:৩০"),
+            ("x", ":"),
             // The order of typing does not show in the drawing.
             ("¢hc¤Éa p§kÑÉ ®\u{ad}cn", "বিদ্যুত সূর্য্য দেশ"),
         ] {
