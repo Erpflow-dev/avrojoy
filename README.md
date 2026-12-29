@@ -2,12 +2,12 @@
 <h1 align="center">Avrojoy</h1>
 <p align="center">Avro and Bijoy style Bangla typing in one small app.<br>অভ্র ও বিজয়, এক অ্যাপে।</p>
 <p align="center">
-<a href="https://github.com/Erpflow-dev/avrojoy/releases/download/v0.3.4/AvrojoySetup.exe"><img src="assets/download.svg" height="64" alt="Download for Windows 10 and 11"></a>
-<a href="https://github.com/Erpflow-dev/avrojoy/releases/download/v0.3.4/AvrojoySetup-Windows7.exe"><img src="assets/download-windows7.svg" height="64" alt="Download for Windows 7, 8 or a 32-bit Windows"></a>
-<a href="https://github.com/Erpflow-dev/avrojoy/releases/download/v0.3.4/Avrojoy.apk"><img src="assets/download-android.svg" height="64" alt="Download for Android 9 or later"></a>
+<a href="https://github.com/Erpflow-dev/avrojoy/releases/download/v0.3.5/AvrojoySetup.exe"><img src="assets/download.svg" height="64" alt="Download for Windows 10 and 11"></a>
+<a href="https://github.com/Erpflow-dev/avrojoy/releases/download/v0.3.5/AvrojoySetup-Windows7.exe"><img src="assets/download-windows7.svg" height="64" alt="Download for Windows 7, 8 or a 32-bit Windows"></a>
+<a href="https://github.com/Erpflow-dev/avrojoy/releases/download/v0.3.5/Avrojoy.apk"><img src="assets/download-android.svg" height="64" alt="Download for Android 9 or later"></a>
 </p>
 
-**Status: test version, 0.3.4.** It was tested on one Windows 11 PC so far. If something goes wrong, please
+**Status: test version, 0.3.5.** It was tested on one Windows 11 PC so far. If something goes wrong, please
 [tell us](https://github.com/Erpflow-dev/avrojoy/issues).
 
 ## Download
@@ -16,15 +16,15 @@ With the buttons above, or here. All versions are on the [releases page](https:/
 
 | Your device | File |
 |---|---|
-| Windows 10 or 11 | [AvrojoySetup.exe](https://github.com/Erpflow-dev/avrojoy/releases/download/v0.3.4/AvrojoySetup.exe) |
-| Windows 7, 8, or a 32-bit Windows | [AvrojoySetup-Windows7.exe](https://github.com/Erpflow-dev/avrojoy/releases/download/v0.3.4/AvrojoySetup-Windows7.exe). Nobody has tried it on a real Windows 7 yet |
-| An Android phone, Android 9 or later | [Avrojoy.apk](https://github.com/Erpflow-dev/avrojoy/releases/download/v0.3.4/Avrojoy.apk). [How to install it](#on-the-phone) |
+| Windows 10 or 11 | [AvrojoySetup.exe](https://github.com/Erpflow-dev/avrojoy/releases/download/v0.3.5/AvrojoySetup.exe) |
+| Windows 7, 8, or a 32-bit Windows | [AvrojoySetup-Windows7.exe](https://github.com/Erpflow-dev/avrojoy/releases/download/v0.3.5/AvrojoySetup-Windows7.exe). Nobody has tried it on a real Windows 7 yet |
+| An Android phone, Android 9 or later | [Avrojoy.apk](https://github.com/Erpflow-dev/avrojoy/releases/download/v0.3.5/Avrojoy.apk). [How to install it](#on-the-phone) |
 
 Or install from the command line, on Windows 10 or 11: press the Windows key, type `cmd`, press Enter, paste this line and
 press Enter. It downloads Setup and starts it.
 
 ```bat
-curl -fL -o "%TEMP%\AvrojoySetup.exe" https://github.com/Erpflow-dev/avrojoy/releases/download/v0.3.4/AvrojoySetup.exe && "%TEMP%\AvrojoySetup.exe"
+curl -fL -o "%TEMP%\AvrojoySetup.exe" https://github.com/Erpflow-dev/avrojoy/releases/download/v0.3.5/AvrojoySetup.exe && "%TEMP%\AvrojoySetup.exe"
 ```
 
 In Setup, tick the fonts you want, and press Install. Then F12 switches between English and Bangla. The file is not signed,
@@ -108,7 +108,7 @@ short time on one real phone. Above the keys it offers words: in English the res
 the word, a correction and the next word; in Avro and Bijoy the rest of the word. The text changes only when you tap one, and the
 words you tapped come first the next time you begin them.
 
-1. Open this page on the phone and get [Avrojoy.apk](https://github.com/Erpflow-dev/avrojoy/releases/download/v0.3.4/Avrojoy.apk).
+1. Open this page on the phone and get [Avrojoy.apk](https://github.com/Erpflow-dev/avrojoy/releases/download/v0.3.5/Avrojoy.apk).
 2. Open the file. Android asks whether your browser may install apps: allow it, go back, and press Install. Android may also
    warn because the app does not come from its store.
 3. Open Avrojoy and follow its two steps: turn the keyboard on, then choose it.
