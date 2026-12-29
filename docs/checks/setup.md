@@ -35,7 +35,7 @@ menu, programs): no difference.
 | Rules (`cargo test`) and linter | all pass, nothing | pass, 121 tests |
 | Windows 7 | needs nothing newer at the start | `tools/win7.py` finds nothing; **not tried on a real Windows 7** |
 
-Not tried: the administrator question that Windows 7 and early Windows 10 ask for fonts, a PC without a graphics driver, other
+Not tried: the administrator question that Windows 7 and early Windows 10 ask for fonts, other
 virus scanners, the warning of Windows (SmartScreen) for a file from the internet, fonts after a restart of Windows.
 
 ## Known limits

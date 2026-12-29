@@ -1,6 +1,6 @@
 [package]
 name = "avrojoy"
-version = "0.3.4"
+version = "0.3.5"
 edition = "2024"
 license = "PolyForm-Noncommercial-1.0.0"
 publish = false
@@ -8,6 +8,8 @@ publish = false
 [dependencies]
 avrojoy_text = { path = "../text" }
 eframe = { version = "0.38.1", default-features = false, features = ["glow", "default_fonts"] }
+# The part of eframe that joins a window and egui, for `plain.rs`.
+egui-winit = { version = "0.38.1", default-features = false }
 miniz_oxide = "0.8"
 png = "0.18"
 raw-window-handle = "0.6"

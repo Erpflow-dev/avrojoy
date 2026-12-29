@@ -3,6 +3,7 @@
 mod clipboard;
 pub mod pad;
 mod picker;
+mod plain;
 pub mod settings;
 pub mod setup;
 
@@ -10,8 +11,12 @@ use crate::draw::{self, Look};
 use crate::files::Theme;
 use crate::{hook, win};
 use eframe::egui::{self, Color32, CornerRadius, FontFamily, FontId, Stroke, TextStyle, Visuals};
+use egui_winit::winit::event_loop::EventLoop;
+use egui_winit::winit::platform::run_on_demand::EventLoopExtRunOnDemand;
 use raw_window_handle::{HasWindowHandle, RawWindowHandle};
+use std::cell::RefCell;
 use std::path::{Path, PathBuf};
+use std::rc::Rc;
 use windows_sys::Win32::Foundation::HWND;
 use windows_sys::Win32::System::LibraryLoader::GetModuleHandleW;
 use windows_sys::Win32::UI::WindowsAndMessaging::*;
@@ -47,22 +52,37 @@ fn try_run(title: &str, size: [f32; 2], app: impl eframe::App + 'static) -> efra
     if shot.is_some() {
         viewport = viewport.with_active(false).with_window_level(egui::WindowLevel::AlwaysOnBottom);
     }
-    let options = eframe::NativeOptions { viewport, centered: shot.is_none(), ..Default::default() };
-    eframe::run_native(
+    let mut events = EventLoop::with_user_event().build()?;
+    let mut options = eframe::NativeOptions { viewport: viewport.clone(), centered: shot.is_none(), ..Default::default() };
+    // To test this PC as one without a graphics driver: Windows' own OpenGL is too old for egui.
+    if std::env::args().any(|a| a == "--old-gl") {
+        options.glow_options.hardware_acceleration = eframe::egui_glow::HardwareAcceleration::Off;
+    }
+    let window = Rc::new(RefCell::new(Some(Window { app, shot, frames: 0 })));
+    let taken = window.clone();
+    let mut card = eframe::create_native(
         title,
         options,
         Box::new(move |cc| {
             if let Ok(RawWindowHandle::Win32(h)) = cc.window_handle().map(|h| h.as_raw()) {
-                dress_window(h.hwnd.get() as HWND);
+                dress_window(&cc.egui_ctx, h.hwnd.get() as HWND);
             }
-            add_fonts(&cc.egui_ctx);
-            Ok(Box::new(Window { app, shot, frames: 0 }))
+            Ok(Box::new(taken.take().ok_or("opened twice")?))
         }),
-    )
+        &events,
+    );
+    events.run_app_on_demand(&mut card)?;
+    drop(card);
+    // eframe gives up before it takes our window when OpenGL is missing or too old.
+    match window.take() {
+        Some(window) => plain::run(&mut events, viewport, window, dress_window),
+        None => Ok(()),
+    }
 }
 
-/// Marks the window as ours, so the bar leaves its keys alone, and gives it the program's icon.
-fn dress_window(hwnd: HWND) {
+/// Marks the window as ours, so the bar leaves its keys alone, and gives it the program's icon and fonts.
+fn dress_window(ctx: &egui::Context, hwnd: HWND) {
+    add_fonts(ctx);
     unsafe {
         SetPropW(hwnd, win::wide(hook::OWN_WINDOW).as_ptr(), 1 as _);
         for (kind, size) in [(ICON_SMALL, SM_CXSMICON), (ICON_BIG, SM_CXICON)] {

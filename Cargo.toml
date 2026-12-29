@@ -10,6 +10,10 @@ codegen-units = 1
 panic = "abort"
 strip = true
 
+# Without a graphics card our own code fills the windows (`ui/plain.rs`), three times faster this way.
+[profile.release.package.avrojoy]
+opt-level = 3
+
 # The Word add-on lives inside Word: a fault must be caught there, never end Word.
 [profile.word]
 inherits = "release"

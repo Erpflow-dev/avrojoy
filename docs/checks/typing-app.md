@@ -15,6 +15,7 @@ Checked on 27 December 2026 on one PC: Windows 11 Pro, release build.
 | Hiding, second start, hidden at the next start | yes | pass |
 | Tray icon comes back after Explorer restarts | yes | pass, with Windows' own message sent by the test |
 | Settings opens once and does not touch the clipboard | yes | pass |
+| Windows' own old OpenGL instead of a graphics driver (`--old-gl`): Settings, writing pad, Setup | they open and look the same | pass after a fix. Before, a message came instead of the window. Not tried on a real PC without a driver |
 | Typing into a real text box: Avro, Bijoy, Caps Lock, right Alt, a click in the middle of a word, after sleep | right text | pass |
 | 200 words, one key right after the other, in a plain text box | no letter lost | pass |
 | 160,000 random runs of 12 keys, all 8 keyboards | never erase text that was there before | pass (rules only, without Windows) |
