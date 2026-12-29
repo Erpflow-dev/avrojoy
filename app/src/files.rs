@@ -72,6 +72,7 @@ pub fn parse_settings(text: &str) -> Settings {
             "suggest" => set(&mut t.suggest, v),
             "autocorrect" => set(&mut t.autocorrect, v),
             "per_window" => set(&mut t.per_window, v),
+            "numpad_english" => set(&mut t.numpad_english, v),
             "theme" => s.theme = THEMES.iter().find(|(name, _)| *name == v).map_or(Theme::Auto, |(_, t)| *t),
             _ => {
                 if let (Some(i), Some(key)) = (KEYS.iter().position(|name| *name == k), parse_shortcut(v)) {
@@ -95,8 +96,8 @@ pub fn format_settings(s: &Settings) -> String {
     let theme = THEMES.iter().find(|(_, x)| *x == s.theme).map_or("auto", |(name, _)| name);
     let keys: String = KEYS.iter().zip(&t.shortcuts).map(|(k, v)| format!("{k}={}\n", shortcut_text(v))).collect();
     format!(
-        "avro={}\nbijoy={}\n{keys}suggest={}\nautocorrect={}\nper_window={}\ntheme={theme}\n",
-        t.avro as u8, t.bijoy as u8, t.suggest as u8, t.autocorrect as u8, t.per_window as u8
+        "avro={}\nbijoy={}\n{keys}suggest={}\nautocorrect={}\nper_window={}\nnumpad_english={}\ntheme={theme}\n",
+        t.avro as u8, t.bijoy as u8, t.suggest as u8, t.autocorrect as u8, t.per_window as u8, t.numpad_english as u8
     )
 }
 
@@ -277,6 +278,7 @@ mod tests {
                 suggest: false,
                 autocorrect: false,
                 per_window: true,
+                numpad_english: true,
             },
             theme: Theme::Dark,
         };

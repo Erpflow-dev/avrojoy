@@ -205,6 +205,7 @@ impl Window {
         ui.add_enabled_ui(t.avro, |ui| {
             tick(ui, &mut t.suggest, "Suggest words", "In Avro Phonetic. Choose with the Up and Down keys.");
             tick(ui, &mut t.autocorrect, "Correct common mistakes", "In Avro Phonetic.");
+            tick(ui, &mut t.numpad_english, "Number pad types 123", "In Avro, the number keys at the side type 123, not ১২৩.");
         });
         tick(ui, &mut t.per_window, "Remember the language for each window", "");
         if tick(ui, &mut self.start, "Start with Windows", "") {

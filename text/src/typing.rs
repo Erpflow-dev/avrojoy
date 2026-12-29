@@ -52,6 +52,8 @@ pub struct Config {
     pub autocorrect: bool,
     /// Every window remembers its own keyboard.
     pub per_window: bool,
+    /// The number pad types 123 in Avro's keyboards too. In Bijoy it always does.
+    pub numpad_english: bool,
 }
 
 impl Default for Config {
@@ -64,6 +66,7 @@ impl Default for Config {
             suggest: true,
             autocorrect: true,
             per_window: false,
+            numpad_english: false,
         }
     }
 }
@@ -311,8 +314,14 @@ impl Typing {
             self.forget();
             return false;
         }
+        // Avro's own "NumPadBangla" setting, turned around.
+        let number = self.config.numpad_english && (0x60..=0x6F).contains(&vk);
         let used = match self.mode {
             Mode::English => false,
+            Mode::Avro(_) if number => {
+                self.avro.pass();
+                false
+            }
             Mode::Avro(0) => {
                 let suggest = self.config.suggest && suggest::loaded();
                 let mut o = Options { autocorrect: self.config.autocorrect, suggest, choices: &mut self.choices, picked: false };
@@ -323,10 +332,10 @@ impl Typing {
             Mode::Avro(i) => self.avro.fixed_key(vk, m.shift, m.caps, altgr, &layout::all()[i - 1], out),
             Mode::Bijoy(_) => self.bijoy.as_mut().is_some_and(|e| e.key(vk, m.shift, out).is_some()),
         };
-        // Avro follows Space, Backspace, Enter and Tab itself. Bijoy does not notice that Backspace took its
+        // Avro follows Space, Backspace, Enter, Tab and English numbers itself. Bijoy does not notice that Backspace took its
         // sign away. Any other key may move the cursor or type something we don't know about.
         let avro = matches!(self.mode, Mode::Avro(_));
-        if !used && !(avro && matches!(vk, 0x20 | 0x08 | 0x0D | 0x09)) {
+        if !used && !(avro && (number || matches!(vk, 0x20 | 0x08 | 0x0D | 0x09))) {
             self.forget();
         }
         if self.alt_hidden && !used && !matches!(vk, 0x20 | 0x0D | 0x08) {
@@ -721,6 +730,29 @@ mod tests {
             assert_eq!(t.mode(), second);
             t.window(1);
             assert_eq!(t.mode(), Mode::Avro(0));
+        }
+    }
+
+    #[test]
+    fn number_pad() {
+        let config = Config { numpad_english: true, ..Config::default() };
+        for mode in typing(Config::default()).modes().into_iter().skip(1) {
+            let mut t = started(mode);
+            let bangla = if matches!(mode, Mode::Avro(_)) { (true, vec![text("১")]) } else { (false, vec![]) };
+            assert_eq!(press(&mut t, 0x61, mods()), bangla, "{mode:?}");
+            t.configure(config.clone());
+            for vk in 0x60..=0x6F {
+                assert_eq!(press(&mut t, vk, mods()), (false, vec![]), "{mode:?} {vk:#x}: the program gets the key itself");
+            }
+        }
+        // The number ends the word, and a vowel after it is a letter, not a sign.
+        for (mode, first, next, want) in [(Mode::Avro(0), 0x4B, 0x48, "হ"), (Mode::Avro(1), 0x4B, 0x41, "আ")] {
+            let mut t = started(mode);
+            t.configure(config.clone());
+            for vk in [first, 0x65] {
+                press(&mut t, vk, mods());
+            }
+            assert_eq!(press(&mut t, next, mods()).1, [text(want)], "{mode:?}");
         }
     }
 

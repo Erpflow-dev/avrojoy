@@ -20,6 +20,7 @@ Checked on 27 December 2026 on one PC: Windows 11 Pro, release build.
 | 200 words, one key right after the other, in a plain text box | no letter lost | pass |
 | 160,000 random runs of 12 keys, all 8 keyboards | never erase text that was there before | pass (rules only, without Windows) |
 | Clicking the bar keeps the text cursor | yes | pass |
+| "Number pad types 123" with Avro, in a plain text box and one like Notepad's, slow and fast: 12.50 behind and before a word | right text | pass. With Bijoy the number pad gave 123 before too |
 | Suggestion list under the cursor, Down picks a word | yes | pass |
 | Word: Avro, Bijoy, corrections, list, new line, middle of a line, fast | right text | pass |
 | Excel: the same, also under a cell that begins the same (Excel completes the word) | right text | pass, after a fix: খাতা under কলম became কখাতা |

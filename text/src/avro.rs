@@ -75,8 +75,6 @@ fn build_list(english: &str, autocorrect: bool, suggest: bool, choices: &HashMap
 
 /// Avro's "PipeToDot" setting, default YES (0x6109cc): Shift+\ types '.' instead of '|'.
 const PIPE_TO_DOT: bool = true;
-/// Avro's "NumPadBangla" setting, default YES: the number pad types the layout's digits.
-const NUMPAD_BANGLA: bool = true;
 
 /// The character a key gives on a US keyboard, the way Avro reads keys (0x60da24).
 /// Letters are capital when Shift XOR Caps Lock (0x5163d8); other keys follow Shift only.
@@ -144,6 +142,14 @@ impl Avro {
         self.fixed.clear();
         self.vowel = false;
         self.after_space = false;
+    }
+
+    /// A space or a number goes to the program itself: the word ends, and the next vowel is a letter, not a sign.
+    pub fn pass(&mut self) {
+        self.clear();
+        self.fixed.clear();
+        self.vowel = true;
+        self.after_space = true;
     }
 
     /// Suggestions for the word and the picked one.
@@ -220,9 +226,7 @@ impl Avro {
     /// Fixed layouts (Avro's clsGenericLayoutModern, 0x5e8de0). True when the key is used up.
     pub fn fixed_key(&mut self, vk: u32, shift: bool, caps: bool, altgr: bool, l: &Layout, out: &mut Vec<Action>) -> bool {
         if matches!(vk, SPACE | ENTER | TAB) {
-            self.fixed.clear();
-            self.vowel = true;
-            self.after_space = true;
+            self.pass();
             return false;
         }
         if vk == BACK {
@@ -237,7 +241,7 @@ impl Avro {
             return true;
         }
         let numpad = (0x60..=0x6F).contains(&vk);
-        let text = if numpad && (!NUMPAD_BANGLA || caps) { None } else { l.text(vk, layout_shift(vk, shift, caps), altgr) };
+        let text = if numpad && caps { None } else { l.text(vk, layout_shift(vk, shift, caps), altgr) };
         let Some(text) = text else {
             self.forget();
             return false;

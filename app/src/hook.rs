@@ -242,11 +242,21 @@ const NOTEPAD: &str = "RichEditD2DPT";
 
 /// Messages come before keys that still wait, so a quick key between two words must be a message as well.
 fn passes_as_message(vk: u16) -> bool {
-    if !matches!(vk, VK_SPACE | VK_RETURN | VK_BACK) {
+    if !matches!(vk, VK_SPACE | VK_RETURN | VK_BACK | VK_NUMPAD0..=VK_ADD | VK_SUBTRACT..=VK_DIVIDE) {
         return false;
     }
     let focus = caret::focus();
-    class(focus) == NOTEPAD && if vk == VK_SPACE { post(focus, WM_CHAR, vk, 1) } else { post_key(focus, vk) }
+    class(focus) == NOTEPAD && if matches!(vk, VK_RETURN | VK_BACK) { post_key(focus, vk) } else { post(focus, WM_CHAR, letter(vk, layout_of(focus)), 1) }
+}
+
+/// The letter a key types without Shift.
+fn letter(vk: u16, layout: HKL) -> u16 {
+    unsafe { MapVirtualKeyExW(vk as u32, MAPVK_VK_TO_CHAR, layout) as u16 }
+}
+
+/// The Windows keyboard of the program with this window. Each program has its own.
+fn layout_of(window: HWND) -> HKL {
+    unsafe { GetKeyboardLayout(GetWindowThreadProcessId(window, null_mut())) }
 }
 
 fn post(to: HWND, msg: u32, wp: u16, lp: u32) -> bool {
@@ -344,6 +354,24 @@ mod tests {
         // The program completes again after the text in between.
         let twice = [Action::Backspace, Action::Text("ক".into()), Action::Backspace];
         assert_eq!(inputs(&twice, true).len(), inputs(&twice, false).len() + 2 * 4);
+    }
+
+    #[test]
+    fn letters_of_keys() {
+        let keys = [VK_SPACE, VK_NUMPAD0, VK_NUMPAD9, VK_MULTIPLY, VK_ADD, VK_SUBTRACT, VK_DIVIDE];
+        let own = layout_of(null_mut());
+        assert_eq!(String::from_utf16(&keys.map(|vk| letter(vk, own))).unwrap(), " 09*+-/");
+    }
+
+    #[test]
+    #[ignore = "adds the German keyboard to Windows for a moment"]
+    fn decimal_key_of_another_keyboard() {
+        unsafe {
+            let german = LoadKeyboardLayoutW(windows_sys::w!("00000407"), KLF_NOTELLSHELL);
+            let typed = letter(VK_DECIMAL, german);
+            UnloadKeyboardLayout(german);
+            assert_eq!(typed, b',' as u16);
+        }
     }
 
     /// Windows drops a slow listener without a word, so both must be new after waking up.

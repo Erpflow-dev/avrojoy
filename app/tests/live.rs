@@ -443,6 +443,27 @@ fn keeps_the_order_in_a_busy_notepad() {
     t.quit();
 }
 
+/// "Number pad types 123": the key itself reaches the program, in its right place also in Notepad.
+#[test]
+#[ignore = "types on the real keyboard for some seconds"]
+fn number_pad_types_123() {
+    unsafe { LoadLibraryW(wide("Msftedit.dll").as_ptr()) };
+    let mut t = Live::start_with("numpad", "shown=0\ntold=1\n", "numpad_english=1\n");
+    t.keys(&[F12]);
+    pump(1000);
+    for notepad in [false, true] {
+        if notepad {
+            t.other_box("RICHEDIT50W", "RichEditD2DPT", None);
+        }
+        for vk in [0x41, 0x4D, 0x49, VK_NUMPAD1, VK_NUMPAD2, VK_DECIMAL, VK_NUMPAD5, 0x41, 0x4D, 0x49] {
+            t.check();
+            assert!(try_input(key_input(vk, false)) && try_input(key_input(vk, true)), "Windows refuses the key");
+        }
+        t.expect("আমি12.5আমি");
+    }
+    t.quit();
+}
+
 /// 200 words as fast as the program takes them: no letter lost or out of order, and little memory.
 #[test]
 #[ignore = "types on the real keyboard for some seconds"]
